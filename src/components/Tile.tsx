@@ -1,5 +1,4 @@
 import { Pencil, Trash2 } from "lucide-react";
-import type { CSSProperties } from "react";
 import type { LinkItem } from "../types";
 
 type TileProps = {
@@ -25,11 +24,9 @@ function hostOf(url: string): string {
 function TileFace({ link }: { link: LinkItem }) {
   const iconIsImage = isImageRef(link.icon);
   const fallbackLetter = link.title.trim().charAt(0).toUpperCase() || "?";
-  const color = link.color || "#4f6ef7";
-  const style = { "--tile-color": color } as CSSProperties;
 
   return (
-    <div className={`tile-face ${link.thumbnail ? "has-thumbnail" : ""}`} style={style}>
+    <div className={`tile-face ${link.thumbnail ? "has-thumbnail" : ""}`}>
       {link.thumbnail ? (
         <img className="tile-thumbnail" src={link.thumbnail} alt="" loading="lazy" />
       ) : (

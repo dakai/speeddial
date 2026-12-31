@@ -10,7 +10,6 @@ export type LinkFields = {
   url: string;
   icon: string;
   thumbnail: string;
-  color: string;
 };
 
 type LinkModalProps = {
@@ -22,7 +21,6 @@ type LinkModalProps = {
 };
 
 const QUICK_ICONS = ["🏠", "📺", "🎬", "📚", "🎵", "⚙️", "☁️", "🔎", "⬇️", "🎮", "📝", "🧰", "🌐", "📷", "💡", "🐦"];
-const COLORS = ["#4f6ef7", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#8b5cf6", "#64748b"];
 
 function isImageRef(value: string): boolean {
   return /^https?:\/\//i.test(value) || value.startsWith("/uploads/");
@@ -40,7 +38,6 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
   const [url, setUrl] = useState(link?.url ?? "");
   const [icon, setIcon] = useState(link?.icon ?? "");
   const [thumbnail, setThumbnail] = useState(link?.thumbnail ?? "");
-  const [color, setColor] = useState(link?.color || COLORS[0]!);
   const [targetSection, setTargetSection] = useState(sectionId);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,7 +73,7 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
     setBusy(true);
     setError("");
     try {
-      await onSave(targetSection, { title, url, icon, thumbnail, color }, link?.id);
+      await onSave(targetSection, { title, url, icon, thumbnail }, link?.id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The request failed.");
       setBusy(false);
@@ -89,7 +86,7 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
     url: previewUrl(url),
     icon,
     thumbnail,
-    color,
+    color: "",
   };
 
   return (
@@ -207,32 +204,13 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
               ) : null}
             </div>
 
-            <div className="field">
-              <span>Accent color</span>
-              <div className="color-row">
-                {COLORS.map((swatch) => (
-                  <button
-                    key={swatch}
-                    type="button"
-                    className={`color-swatch ${color.toLowerCase() === swatch ? "selected" : ""}`}
-                    style={{ backgroundColor: swatch }}
-                    onClick={() => setColor(swatch)}
-                    aria-label={`Use color ${swatch}`}
-                  />
-                ))}
-                <label className="color-custom" title="Custom color">
-                  <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : "#4f6ef7"} onChange={(event) => setColor(event.target.value)} />
-                  <span>Custom</span>
-                </label>
-              </div>
-            </div>
           </div>
 
           <div className="link-form-preview">
             <span className="preview-label">Preview</span>
             <Tile link={previewLink} preview />
             <p className="preview-hint">
-              {thumbnail ? "Thumbnail fills the rectangle." : "The icon and accent color show on the rectangle."}
+              {thumbnail ? "Thumbnail fills the rectangle." : "The icon shows on the shared tile surface."}
             </p>
           </div>
         </div>

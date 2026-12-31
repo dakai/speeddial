@@ -11,8 +11,8 @@
   --accent-strong: #4f6ef7;
   --danger: #ff6b72;
   --success: #34d399;
-  --radius-lg: 20px;
-  --radius-md: 14px;
+  --radius-lg: 6px;
+  --radius-md: 6px;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.32);
   color-scheme: dark;
   font-family:
@@ -389,16 +389,11 @@ select:focus-visible {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   align-items: start;
-  gap: 20px;
+  gap: 28px 20px;
 }
 
 .section-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(18px) saturate(1.15);
-  padding: 16px;
+  padding: 0;
 }
 
 .section-header {
@@ -406,7 +401,7 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   padding: 0 2px;
 }
 
@@ -451,7 +446,7 @@ select:focus-visible {
 .tiles-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  gap: 11px;
+  gap: 10px;
 }
 
 .tile-wrap {
@@ -474,20 +469,19 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-md);
-  background:
-    radial-gradient(120% 100% at 18% 0%, rgba(255, 255, 255, 0.16), transparent 55%),
-    linear-gradient(145deg, color-mix(in srgb, var(--tile-color) 78%, #ffffff 4%), color-mix(in srgb, var(--tile-color) 38%, #0a0e18));
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  background: rgba(13, 25, 35, 0.56);
+  box-shadow: none;
+  backdrop-filter: blur(14px) saturate(1.1);
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
 }
 
 .tile-link:hover .tile-face,
 .tile-wrap:focus-within .tile-face {
-  transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.28);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(18, 34, 47, 0.7);
 }
 
 .tile-link:active .tile-face {
@@ -495,7 +489,7 @@ select:focus-visible {
 }
 
 .tile-face.has-thumbnail {
-  background: #141a26;
+  background: rgba(13, 25, 35, 0.72);
 }
 
 .tile-thumbnail {
@@ -519,7 +513,7 @@ select:focus-visible {
 .tile-icon img {
   width: 40px;
   height: 40px;
-  border-radius: 9px;
+  border-radius: 4px;
   object-fit: contain;
   filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.3));
 }
@@ -531,8 +525,12 @@ select:focus-visible {
   flex-direction: column;
   gap: 1px;
   padding: 24px 10px 8px;
-  background: linear-gradient(180deg, transparent, rgba(4, 7, 13, 0.82));
+  background: transparent;
   text-align: left;
+}
+
+.tile-face.has-thumbnail .tile-caption {
+  background: linear-gradient(180deg, transparent, rgba(4, 7, 13, 0.82));
 }
 
 .tile-title {
@@ -1030,52 +1028,6 @@ select:focus-visible {
 .text-btn:hover {
   color: #b8c8ff;
   text-decoration: underline;
-}
-
-.color-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-}
-
-.color-swatch {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 50%;
-  cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
-}
-
-.color-swatch:hover {
-  transform: scale(1.1);
-}
-
-.color-swatch.selected {
-  border-color: #fff;
-  box-shadow: 0 0 0 2px rgba(127, 156, 255, 0.55);
-}
-
-.color-custom {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 0.74rem;
-  cursor: pointer;
-}
-
-.color-custom input[type="color"] {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
 }
 
 /* Animations */
