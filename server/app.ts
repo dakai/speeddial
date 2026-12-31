@@ -573,12 +573,21 @@ export function createApp(options: AppOptions): App {
     return null;
   }
 
-  async function capturePageScreenshot(rawUrl: string): Promise<string> {
-    const browser = findScreenshotBrowser();
-    if (!browser) throw new HttpError(503, "The screenshot browser is not installed on the server.");
-    const hash = createHash("sha256").update(rawUrl).digest("hex").slice(0, 24);
-    const name = `shot-${hash}.png`;
-    const output = join(uploadsDir, name);
+  function isPrivateHost(hostname: string): boolean {
+    const host = hostname.toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "::1" ||
+      host === "0.0.0.0" ||
+      host.endsWith(".local") ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    );
+  }
+
+  async function captureWithBrowser(browser: string, rawUrl: string, output: string): Promise<void> {
     const profileDir = mkdtempSync(join(tmpdir(), "speeddial-shot-"));
     try {
       const proc = Bun.spawn(
@@ -609,10 +618,50 @@ export function createApp(options: AppOptions): App {
       if (code !== 0 || !existsSync(output) || statSync(output).size === 0) {
         throw new HttpError(502, "Could not capture the page screenshot.");
       }
-      return `/uploads/${name}?v=${Date.now()}`;
     } finally {
       rmSync(profileDir, { recursive: true, force: true });
     }
+  }
+
+  async function captureWithService(rawUrl: string, output: string): Promise<void> {
+    const endpoint = new URL("https://api.microlink.io/");
+    endpoint.searchParams.set("url", rawUrl);
+    endpoint.searchParams.set("screenshot", "true");
+    endpoint.searchParams.set("meta", "false");
+    endpoint.searchParams.set("embed", "screenshot.url");
+    endpoint.searchParams.set("viewport.width", "256");
+    endpoint.searchParams.set("viewport.height", "256");
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        headers: { "User-Agent": "speeddial-homepage/1.0" },
+        signal: AbortSignal.timeout(30000),
+      });
+    } catch {
+      throw new HttpError(502, "The screenshot service is unavailable.");
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!response.ok || !contentType.startsWith("image/")) {
+      throw new HttpError(502, "The screenshot service could not capture this page.");
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) {
+      throw new HttpError(502, "The screenshot service returned an invalid image.");
+    }
+    await Bun.write(output, bytes);
+  }
+
+  async function capturePageScreenshot(rawUrl: string): Promise<string> {
+    const browser = findScreenshotBrowser();
+    if (!browser && isPrivateHost(new URL(rawUrl).hostname)) {
+      throw new HttpError(400, "Local network pages need the local screenshot browser. Upload an icon instead.");
+    }
+    const hash = createHash("sha256").update(rawUrl).digest("hex").slice(0, 24);
+    const name = `shot-${hash}.png`;
+    const output = join(uploadsDir, name);
+    if (browser) await captureWithBrowser(browser, rawUrl, output);
+    else await captureWithService(rawUrl, output);
+    return `/uploads/${name}?v=${Date.now()}`;
   }
 
   async function handleUpload(req: Request): Promise<Response> {

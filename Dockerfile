@@ -20,9 +20,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
 COPY --from=build /app/package.json ./package.json
 
-RUN apk add --no-cache chromium \
-  && mkdir -p /data/uploads /data/bing \
-  && chown -R bun:bun /data
+RUN mkdir -p /data/uploads /data/bing && chown -R bun:bun /data
 
 USER bun
 EXPOSE 8080
