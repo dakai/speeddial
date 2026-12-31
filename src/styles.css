@@ -720,7 +720,7 @@ select:focus-visible {
   gap: 7px;
   padding: 9px 15px;
   border: 1px solid transparent;
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   font-size: 0.86rem;
   font-weight: 600;
   line-height: 1.2;
@@ -734,16 +734,18 @@ select:focus-visible {
 }
 
 .btn.primary {
-  border-color: rgba(160, 180, 255, 0.42);
-  background: linear-gradient(145deg, #6f8cff, #4862e8);
-  color: #fff;
-  box-shadow: 0 8px 24px rgba(52, 80, 220, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(13, 25, 35, 0.62);
+  color: #f4f6fb;
+  box-shadow: none;
+  backdrop-filter: blur(14px) saturate(1.1);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: linear-gradient(145deg, #7f99ff, #5570f3);
-  transform: translateY(-1px);
-  box-shadow: 0 12px 28px rgba(52, 80, 220, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(18, 34, 47, 0.78);
+  transform: none;
+  box-shadow: none;
 }
 
 .btn.ghost {
