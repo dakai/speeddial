@@ -1,0 +1,753 @@
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+
+export type Link = {
+  id: string;
+  title: string;
+  url: string;
+  icon: string;
+  thumbnail: string;
+  color: string;
+};
+
+export type Section = {
+  id: string;
+  title: string;
+  links: Link[];
+};
+
+export type Page = {
+  id: string;
+  name: string;
+  sections: Section[];
+};
+
+export type State = {
+  pages: Page[];
+};
+
+export type Background = {
+  date: string;
+  title: string;
+  copyright: string;
+  copyrightLink: string;
+  imageUrl: string;
+};
+
+export type AppOptions = {
+  dataDir: string;
+  distDir?: string;
+  bingMarket?: string;
+  fetchImpl?: typeof fetch;
+  now?: () => Date;
+};
+
+export type App = {
+  fetch: (req: Request) => Promise<Response>;
+  close: () => void;
+  getState: () => State;
+};
+
+type PageRow = { id: string; name: string; position: number };
+type SectionRow = { id: string; page_id: string; title: string; position: number };
+type LinkRow = {
+  id: string;
+  section_id: string;
+  title: string;
+  url: string;
+  icon: string;
+  thumbnail: string;
+  color: string;
+  position: number;
+};
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_JSON_BYTES = 64 * 1024;
+const BING_REFRESH_MS = 10 * 60 * 1000;
+const BING_IMAGE_HOST = "https://www.bing.com";
+
+const UPLOAD_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+};
+
+const MIME_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  json: "application/json; charset=utf-8",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  woff2: "font/woff2",
+};
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy":
+    "default-src 'self'; img-src 'self' data: blob: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+};
+
+export class HttpError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function normalizeUrl(raw: string): string | null {
+  let value = raw.trim();
+  if (!value) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) value = `https://${value}`;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:", "mailto:"].includes(url.protocol)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedImageRef(value: string): boolean {
+  if (value === "") return true;
+  if (value.startsWith("/uploads/")) return /^\/uploads\/[A-Za-z0-9_-]+\.(png|jpg|jpeg|webp|gif|avif)$/.test(value);
+  return normalizeUrl(value) !== null;
+}
+
+function requireText(value: unknown, field: string, max: number): string {
+  if (typeof value !== "string") throw new HttpError(400, `${field} is required.`);
+  const text = value.trim();
+  if (!text) throw new HttpError(400, `${field} is required.`);
+  if (text.length > max) throw new HttpError(400, `${field} must be at most ${max} characters.`);
+  return text;
+}
+
+function optionalText(value: unknown, field: string, max: number): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") throw new HttpError(400, `${field} must be a string.`);
+  const text = value.trim();
+  if (text.length > max) throw new HttpError(400, `${field} must be at most ${max} characters.`);
+  return text;
+}
+
+function parseLinkFields(body: Record<string, unknown>) {
+  const title = requireText(body.title, "Title", 100);
+  const rawUrl = requireText(body.url, "URL", 2048);
+  const url = normalizeUrl(rawUrl);
+  if (!url) throw new HttpError(400, "URL must use http, https, or mailto.");
+
+  const icon = optionalText(body.icon, "Icon", 500);
+  if (!isAllowedImageRef(icon)) throw new HttpError(400, "Icon must be an emoji, an image URL, or an uploaded image.");
+
+  const thumbnail = optionalText(body.thumbnail, "Thumbnail", 2048);
+  if (!isAllowedImageRef(thumbnail)) {
+    throw new HttpError(400, "Thumbnail must be an image URL or an uploaded image.");
+  }
+
+  const color = optionalText(body.color, "Color", 16);
+  if (color && !/^#[0-9a-fA-F]{6}$/.test(color)) throw new HttpError(400, "Color must be a hex value such as #3b82f6.");
+
+  return { title, url, icon, thumbnail, color };
+}
+
+function utcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+function withHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return withHeaders(
+    new Response(JSON.stringify(data), {
+      status,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    }),
+  );
+}
+
+function errorResponse(error: unknown): Response {
+  if (error instanceof HttpError) return jsonResponse({ error: error.message }, error.status);
+  console.error("[speeddial] request failed", error);
+  return jsonResponse({ error: "Internal server error." }, 500);
+}
+
+async function readJson(req: Request): Promise<Record<string, unknown>> {
+  const length = Number(req.headers.get("content-length") ?? 0);
+  if (length > MAX_JSON_BYTES) throw new HttpError(413, "Request body is too large.");
+  const text = await req.text();
+  if (text.length > MAX_JSON_BYTES) throw new HttpError(413, "Request body is too large.");
+  if (!text.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new HttpError(400, "Request body must be a JSON object.");
+    }
+    return parsed as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, "Request body must be valid JSON.");
+  }
+}
+
+export function createApp(options: AppOptions): App {
+  const dataDir = resolve(options.dataDir);
+  const uploadsDir = join(dataDir, "uploads");
+  const bingDir = join(dataDir, "bing");
+  const distDir = options.distDir ? resolve(options.distDir) : null;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? (() => new Date());
+  const bingMarket = options.bingMarket ?? "en-US";
+
+  mkdirSync(uploadsDir, { recursive: true });
+  mkdirSync(bingDir, { recursive: true });
+
+  const db = new Database(join(dataDir, "speeddial.db"));
+  db.exec("PRAGMA foreign_keys = ON;");
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pages (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sections (
+      id TEXT PRIMARY KEY,
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS links (
+      id TEXT PRIMARY KEY,
+      section_id TEXT NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      url TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '',
+      thumbnail TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT '',
+      position INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sections_page ON sections(page_id, position);
+    CREATE INDEX IF NOT EXISTS idx_links_section ON links(section_id, position);
+  `);
+
+  const pageCount = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM pages").get()?.count ?? 0;
+  if (pageCount === 0) seed();
+
+  function insertPage(name: string, position: number): string {
+    const id = crypto.randomUUID();
+    db.query("INSERT INTO pages (id, name, position, created_at) VALUES (?, ?, ?, ?)").run(id, name, position, Date.now());
+    return id;
+  }
+
+  function insertSection(pageId: string, title: string, position: number): string {
+    const id = crypto.randomUUID();
+    db.query("INSERT INTO sections (id, page_id, title, position, created_at) VALUES (?, ?, ?, ?, ?)").run(
+      id,
+      pageId,
+      title,
+      position,
+      Date.now(),
+    );
+    return id;
+  }
+
+  function insertLink(
+    sectionId: string,
+    fields: { title: string; url: string; icon: string; thumbnail: string; color: string },
+    position: number,
+  ): string {
+    const id = crypto.randomUUID();
+    db.query(
+      "INSERT INTO links (id, section_id, title, url, icon, thumbnail, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, sectionId, fields.title, fields.url, fields.icon, fields.thumbnail, fields.color, position, Date.now());
+    return id;
+  }
+
+  function seed() {
+    const seedData: Array<{
+      name: string;
+      sections: Array<{
+        title: string;
+        links: Array<{ title: string; url: string; icon: string; color: string }>;
+      }>;
+    }> = [
+      {
+        name: "Home",
+        sections: [
+          {
+            title: "NAS Services",
+            links: [
+              { title: "TrueNAS", url: "http://192.168.10.207:81", icon: "🗄️", color: "#0ea5e9" },
+              { title: "Jellyfin", url: "http://192.168.10.207:30013", icon: "🎬", color: "#7c3aed" },
+              { title: "Kavita", url: "http://192.168.10.207:30069", icon: "📚", color: "#f59e0b" },
+              { title: "AriaNg", url: "http://192.168.10.207:6880", icon: "⬇️", color: "#10b981" },
+              { title: "BirdNET-Go", url: "http://192.168.10.207:8080", icon: "🐦", color: "#22c55e" },
+              { title: "Unmanic", url: "http://192.168.10.207:30123", icon: "🎞️", color: "#ef4444" },
+              { title: "Jackett", url: "http://192.168.10.207:30118", icon: "🔎", color: "#64748b" },
+              { title: "Fugleramme", url: "http://192.168.10.207:8090", icon: "🖼️", color: "#ec4899" },
+            ],
+          },
+          {
+            title: "Everyday",
+            links: [
+              { title: "GitHub", url: "https://github.com", icon: "🐙", color: "#24292f" },
+              { title: "YouTube", url: "https://youtube.com", icon: "▶️", color: "#dc2626" },
+              { title: "Hacker News", url: "https://news.ycombinator.com", icon: "🟠", color: "#f97316" },
+              { title: "Wikipedia", url: "https://wikipedia.org", icon: "🌐", color: "#475569" },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const seedTx = db.transaction(() => {
+      seedData.forEach((page, pageIndex) => {
+        const pageId = insertPage(page.name, pageIndex);
+        page.sections.forEach((section, sectionIndex) => {
+          const sectionId = insertSection(pageId, section.title, sectionIndex);
+          section.links.forEach((link, linkIndex) => {
+            insertLink(
+              sectionId,
+              { title: link.title, url: link.url, icon: link.icon, thumbnail: "", color: link.color },
+              linkIndex,
+            );
+          });
+        });
+      });
+    });
+    seedTx();
+  }
+
+  function getState(): State {
+    const pages = db
+      .query<PageRow, []>("SELECT id, name, position FROM pages ORDER BY position, created_at")
+      .all();
+    const sections = db
+      .query<SectionRow, []>("SELECT id, page_id, title, position FROM sections ORDER BY position, created_at")
+      .all();
+    const links = db
+      .query<LinkRow, []>(
+        "SELECT id, section_id, title, url, icon, thumbnail, color, position FROM links ORDER BY position, created_at",
+      )
+      .all();
+
+    return {
+      pages: pages.map((page) => ({
+        id: page.id,
+        name: page.name,
+        sections: sections
+          .filter((section) => section.page_id === page.id)
+          .map((section) => ({
+            id: section.id,
+            title: section.title,
+            links: links
+              .filter((link) => link.section_id === section.id)
+              .map((link) => ({
+                id: link.id,
+                title: link.title,
+                url: link.url,
+                icon: link.icon,
+                thumbnail: link.thumbnail,
+                color: link.color,
+              })),
+          })),
+      })),
+    };
+  }
+
+  function stateResponse(): Response {
+    return jsonResponse({ state: getState() });
+  }
+
+  function nextPagePosition(): number {
+    return (db.query<{ value: number | null }, []>("SELECT MAX(position) AS value FROM pages").get()?.value ?? -1) + 1;
+  }
+
+  function nextSectionPosition(pageId: string): number {
+    return (
+      (db
+        .query<{ value: number | null }, [string]>("SELECT MAX(position) AS value FROM sections WHERE page_id = ?")
+        .get(pageId)?.value ?? -1) + 1
+    );
+  }
+
+  function nextLinkPosition(sectionId: string): number {
+    return (
+      (db
+        .query<{ value: number | null }, [string]>("SELECT MAX(position) AS value FROM links WHERE section_id = ?")
+        .get(sectionId)?.value ?? -1) + 1
+    );
+  }
+
+  function requirePage(id: string) {
+    const page = db.query<PageRow, [string]>("SELECT id, name, position FROM pages WHERE id = ?").get(id);
+    if (!page) throw new HttpError(404, "Page not found.");
+    return page;
+  }
+
+  function requireSection(id: string) {
+    const section = db
+      .query<SectionRow, [string]>("SELECT id, page_id, title, position FROM sections WHERE id = ?")
+      .get(id);
+    if (!section) throw new HttpError(404, "Section not found.");
+    return section;
+  }
+
+  function requireLink(id: string) {
+    const link = db
+      .query<LinkRow, [string]>(
+        "SELECT id, section_id, title, url, icon, thumbnail, color, position FROM links WHERE id = ?",
+      )
+      .get(id);
+    if (!link) throw new HttpError(404, "Link not found.");
+    return link;
+  }
+
+  // Bing daily background cache. Only this fixed host is contacted.
+  let bingCache: { at: number; data: Background } | null = null;
+  let bingInflight: Promise<Background | null> | null = null;
+
+  function latestCachedBackground(): Background | null {
+    try {
+      const files = readdirSync(bingDir)
+        .filter((name) => /^\d{8}\.json$/.test(name))
+        .sort()
+        .reverse();
+      for (const file of files) {
+        const info = JSON.parse(readFileSync(join(bingDir, file), "utf8")) as Background;
+        const imagePath = join(bingDir, `${info.date}.jpg`);
+        if (existsSync(imagePath) && statSync(imagePath).size > 0) {
+          return { ...info, imageUrl: `/api/background/image?d=${info.date}` };
+        }
+      }
+    } catch (error) {
+      console.error("[speeddial] could not read cached background", error);
+    }
+    return null;
+  }
+
+  async function loadBing(): Promise<Background | null> {
+    try {
+      const apiUrl = `${BING_IMAGE_HOST}/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=${encodeURIComponent(bingMarket)}`;
+      const apiRes = await fetchImpl(apiUrl, {
+        signal: AbortSignal.timeout(8000),
+        headers: { "User-Agent": "speeddial/1.0 (+self-hosted homepage)" },
+      });
+      if (!apiRes.ok) throw new Error(`Bing API returned ${apiRes.status}`);
+      const payload = (await apiRes.json()) as {
+        images?: Array<{ startdate?: string; url?: string; title?: string; copyright?: string; copyrightlink?: string }>;
+      };
+      const image = payload.images?.[0];
+      if (!image?.url) throw new Error("Bing API returned no image.");
+
+      const date = /^\d{8}$/.test(image.startdate ?? "") ? image.startdate! : utcDateKey(now());
+      const imagePath = join(bingDir, `${date}.jpg`);
+      if (!existsSync(imagePath) || statSync(imagePath).size === 0) {
+        const imageRes = await fetchImpl(`${BING_IMAGE_HOST}${image.url}`, {
+          signal: AbortSignal.timeout(15000),
+          headers: { "User-Agent": "speeddial/1.0 (+self-hosted homepage)" },
+        });
+        if (!imageRes.ok) throw new Error(`Bing image returned ${imageRes.status}`);
+        const contentType = imageRes.headers.get("content-type") ?? "";
+        if (!contentType.startsWith("image/")) throw new Error("Bing image response is not an image.");
+        const bytes = new Uint8Array(await imageRes.arrayBuffer());
+        if (bytes.byteLength === 0 || bytes.byteLength > 20 * 1024 * 1024) throw new Error("Bing image size is invalid.");
+        await Bun.write(imagePath, bytes);
+      }
+
+      const info: Background = {
+        date,
+        title: image.title ?? "Bing daily image",
+        copyright: image.copyright ?? "",
+        copyrightLink: image.copyrightlink ?? "https://www.bing.com",
+        imageUrl: `/api/background/image?d=${date}`,
+      };
+      await Bun.write(join(bingDir, `${date}.json`), JSON.stringify(info));
+      return info;
+    } catch (error) {
+      console.error("[speeddial] Bing background fetch failed:", error instanceof Error ? error.message : error);
+      return latestCachedBackground();
+    }
+  }
+
+  async function ensureBing(): Promise<Background | null> {
+    if (bingCache && Date.now() - bingCache.at < BING_REFRESH_MS) return bingCache.data;
+    if (bingInflight) return bingInflight;
+    bingInflight = (async () => {
+      const data = await loadBing();
+      if (data) bingCache = { at: Date.now(), data };
+      return data;
+    })();
+    try {
+      return await bingInflight;
+    } finally {
+      bingInflight = null;
+    }
+  }
+
+  async function handleBackgroundImage(url: URL): Promise<Response> {
+    let date = url.searchParams.get("d");
+    if (date !== null && !/^\d{8}$/.test(date)) throw new HttpError(400, "Invalid background date.");
+    if (!date) {
+      const info = await ensureBing();
+      if (!info) throw new HttpError(404, "No background image is available.");
+      date = info.date;
+    }
+    const path = join(bingDir, `${date}.jpg`);
+    if (!existsSync(path)) throw new HttpError(404, "Background image not found.");
+    return withHeaders(
+      new Response(Bun.file(path), {
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Cache-Control": "public, max-age=3600",
+        },
+      }),
+    );
+  }
+
+  async function handleUpload(req: Request): Promise<Response> {
+    const length = Number(req.headers.get("content-length") ?? 0);
+    if (length > MAX_UPLOAD_BYTES + 1024 * 1024) throw new HttpError(413, "Image is too large.");
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      throw new HttpError(400, "Upload must be multipart form data.");
+    }
+    const file = form.get("file");
+    if (!(file instanceof File)) throw new HttpError(400, "Choose an image file.");
+    if (file.size === 0) throw new HttpError(400, "The image file is empty.");
+    if (file.size > MAX_UPLOAD_BYTES) throw new HttpError(413, "Image must be at most 5 MB.");
+    const extension = UPLOAD_TYPES[file.type];
+    if (!extension) throw new HttpError(415, "Use a PNG, JPEG, WebP, GIF, or AVIF image.");
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_UPLOAD_BYTES) throw new HttpError(413, "Image must be at most 5 MB.");
+    const name = `${crypto.randomUUID()}.${extension}`;
+    await Bun.write(join(uploadsDir, name), bytes);
+    return jsonResponse({ url: `/uploads/${name}` }, 201);
+  }
+
+  function handleUploadFile(name: string): Response {
+    if (!/^[A-Za-z0-9_-]+\.(png|jpg|jpeg|webp|gif|avif)$/.test(name)) throw new HttpError(404, "Image not found.");
+    const path = join(uploadsDir, name);
+    if (!existsSync(path)) throw new HttpError(404, "Image not found.");
+    const extension = name.split(".").pop() ?? "";
+    return withHeaders(
+      new Response(Bun.file(path), {
+        headers: {
+          "Content-Type": MIME_TYPES[extension] ?? "application/octet-stream",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      }),
+    );
+  }
+
+  async function handleStatic(pathname: string): Promise<Response | null> {
+    if (!distDir || !existsSync(distDir)) return null;
+    const decoded = (() => {
+      try {
+        return decodeURIComponent(pathname);
+      } catch {
+        return "/";
+      }
+    })();
+    const relative = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
+    const candidate = resolve(distDir, relative);
+    if (!candidate.startsWith(distDir + sep) && candidate !== distDir) return null;
+    if (existsSync(candidate) && statSync(candidate).isFile()) {
+      const extension = candidate.split(".").pop() ?? "";
+      const file = Bun.file(candidate);
+      const immutable = decoded.startsWith("/assets/");
+      return withHeaders(
+        new Response(file, {
+          headers: {
+            "Content-Type": MIME_TYPES[extension] ?? "application/octet-stream",
+            "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+          },
+        }),
+      );
+    }
+    if (relative.includes(".")) return null;
+    const index = join(distDir, "index.html");
+    if (!existsSync(index)) return null;
+    return withHeaders(
+      new Response(Bun.file(index), {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" },
+      }),
+    );
+  }
+
+  async function route(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    const pathname = url.pathname;
+    const method = req.method.toUpperCase();
+
+    if (pathname === "/api/health" && method === "GET") {
+      return jsonResponse({ ok: true, service: "speeddial" });
+    }
+
+    if (pathname === "/api/state" && method === "GET") {
+      return stateResponse();
+    }
+
+    if (pathname === "/api/background" && method === "GET") {
+      const info = await ensureBing();
+      return jsonResponse(info ?? { imageUrl: null });
+    }
+
+    if (pathname === "/api/background/image" && method === "GET") {
+      return handleBackgroundImage(url);
+    }
+
+    if (pathname === "/api/uploads" && method === "POST") {
+      return handleUpload(req);
+    }
+
+    if (pathname.startsWith("/uploads/") && method === "GET") {
+      return handleUploadFile(pathname.slice("/uploads/".length));
+    }
+
+    if (pathname === "/api/pages" && method === "POST") {
+      const body = await readJson(req);
+      const name = requireText(body.name, "Page name", 80);
+      insertPage(name, nextPagePosition());
+      return stateResponse();
+    }
+
+    const pageMatch = pathname.match(/^\/api\/pages\/([^/]+)$/);
+    if (pageMatch) {
+      const pageId = pageMatch[1]!;
+      if (method === "PATCH") {
+        requirePage(pageId);
+        const body = await readJson(req);
+        const name = requireText(body.name, "Page name", 80);
+        db.query("UPDATE pages SET name = ? WHERE id = ?").run(name, pageId);
+        return stateResponse();
+      }
+      if (method === "DELETE") {
+        requirePage(pageId);
+        const count = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM pages").get()?.count ?? 0;
+        if (count <= 1) throw new HttpError(409, "Keep at least one page.");
+        db.query("DELETE FROM pages WHERE id = ?").run(pageId);
+        return stateResponse();
+      }
+    }
+
+    const pageSectionsMatch = pathname.match(/^\/api\/pages\/([^/]+)\/sections$/);
+    if (pageSectionsMatch && method === "POST") {
+      const pageId = pageSectionsMatch[1]!;
+      requirePage(pageId);
+      const body = await readJson(req);
+      const title = requireText(body.title, "Section title", 80);
+      insertSection(pageId, title, nextSectionPosition(pageId));
+      return stateResponse();
+    }
+
+    const sectionMatch = pathname.match(/^\/api\/sections\/([^/]+)$/);
+    if (sectionMatch) {
+      const sectionId = sectionMatch[1]!;
+      if (method === "PATCH") {
+        requireSection(sectionId);
+        const body = await readJson(req);
+        const title = requireText(body.title, "Section title", 80);
+        db.query("UPDATE sections SET title = ? WHERE id = ?").run(title, sectionId);
+        return stateResponse();
+      }
+      if (method === "DELETE") {
+        requireSection(sectionId);
+        db.query("DELETE FROM sections WHERE id = ?").run(sectionId);
+        return stateResponse();
+      }
+    }
+
+    const sectionLinksMatch = pathname.match(/^\/api\/sections\/([^/]+)\/links$/);
+    if (sectionLinksMatch && method === "POST") {
+      const sectionId = sectionLinksMatch[1]!;
+      requireSection(sectionId);
+      const body = await readJson(req);
+      const fields = parseLinkFields(body);
+      insertLink(sectionId, fields, nextLinkPosition(sectionId));
+      return stateResponse();
+    }
+
+    const linkMatch = pathname.match(/^\/api\/links\/([^/]+)$/);
+    if (linkMatch) {
+      const linkId = linkMatch[1]!;
+      if (method === "PATCH") {
+        const existing = requireLink(linkId);
+        const body = await readJson(req);
+        const fields = parseLinkFields(body);
+        const targetSectionId =
+          typeof body.sectionId === "string" && body.sectionId !== existing.section_id ? body.sectionId : existing.section_id;
+        if (targetSectionId !== existing.section_id) {
+          requireSection(targetSectionId);
+          const position = nextLinkPosition(targetSectionId);
+          db.query(
+            "UPDATE links SET title = ?, url = ?, icon = ?, thumbnail = ?, color = ?, section_id = ?, position = ? WHERE id = ?",
+          ).run(fields.title, fields.url, fields.icon, fields.thumbnail, fields.color, targetSectionId, position, linkId);
+        } else {
+          db.query("UPDATE links SET title = ?, url = ?, icon = ?, thumbnail = ?, color = ? WHERE id = ?").run(
+            fields.title,
+            fields.url,
+            fields.icon,
+            fields.thumbnail,
+            fields.color,
+            linkId,
+          );
+        }
+        return stateResponse();
+      }
+      if (method === "DELETE") {
+        requireLink(linkId);
+        db.query("DELETE FROM links WHERE id = ?").run(linkId);
+        return stateResponse();
+      }
+    }
+
+    if (pathname.startsWith("/api/")) {
+      return jsonResponse({ error: "Not found." }, 404);
+    }
+
+    if (method === "GET" || method === "HEAD") {
+      const staticResponse = await handleStatic(pathname);
+      if (staticResponse) return staticResponse;
+    }
+
+    return jsonResponse({ error: "Not found." }, 404);
+  }
+
+  async function fetchHandler(req: Request): Promise<Response> {
+    try {
+      return await route(req);
+    } catch (error) {
+      return errorResponse(error);
+    }
+  }
+
+  return {
+    fetch: fetchHandler,
+    close: () => db.close(),
+    getState,
+  };
+}

@@ -1,0 +1,227 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp, normalizeUrl, type App, type AppOptions } from "./app.ts";
+
+let dataDir: string;
+let app: App;
+
+function makeApp(overrides: Partial<AppOptions> = {}) {
+  return createApp({ dataDir, distDir: join(dataDir, "missing-dist"), ...overrides });
+}
+
+async function call(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  if (init.body && typeof init.body === "string" && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+  return app.fetch(new Request(`http://localhost${path}`, { ...init, headers }));
+}
+
+async function state() {
+  const res = await call("/api/state");
+  expect(res.status).toBe(200);
+  return (await res.json()) as {
+    state: { pages: Array<{ id: string; name: string; sections: Array<{ id: string; title: string; links: Array<{ id: string; title: string; url: string }> }> }> };
+  };
+}
+
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), "speeddial-test-"));
+  app = makeApp();
+});
+
+afterEach(() => {
+  app.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+describe("state and CRUD", () => {
+  test("seeds a home page with sections and links", async () => {
+    const { state: s } = await state();
+    expect(s.pages).toHaveLength(1);
+    expect(s.pages[0]!.name).toBe("Home");
+    expect(s.pages[0]!.sections.length).toBeGreaterThanOrEqual(2);
+    expect(s.pages[0]!.sections[0]!.links.length).toBeGreaterThan(0);
+  });
+
+  test("creates, renames, and deletes pages while keeping one page", async () => {
+    let res = await call("/api/pages", { method: "POST", body: JSON.stringify({ name: "Work" }) });
+    expect(res.status).toBe(200);
+    let s = (await res.json()) as { state: { pages: Array<{ id: string; name: string }> } };
+    const work = s.state.pages.find((page) => page.name === "Work");
+    expect(work).toBeDefined();
+
+    res = await call(`/api/pages/${work!.id}`, { method: "PATCH", body: JSON.stringify({ name: "Projects" }) });
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages.some((page) => page.name === "Projects")).toBe(true);
+
+    res = await call(`/api/pages/${work!.id}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages).toHaveLength(1);
+
+    res = await call(`/api/pages/${s.state.pages[0]!.id}`, { method: "DELETE" });
+    expect(res.status).toBe(409);
+  });
+
+  test("creates sections and links, moves a link, and deletes a section", async () => {
+    let res = await call("/api/pages", { method: "POST", body: JSON.stringify({ name: "Work" }) });
+    let s = (await res.json()) as Awaited<ReturnType<typeof state>>;
+    const page = s.state.pages.find((p) => p.name === "Work")!;
+
+    res = await call(`/api/pages/${page.id}/sections`, {
+      method: "POST",
+      body: JSON.stringify({ title: "Docs" }),
+    });
+    s = (await res.json()) as typeof s;
+    const section = s.state.pages.find((p) => p.id === page.id)!.sections[0]!;
+    expect(section.title).toBe("Docs");
+
+    res = await call(`/api/sections/${section.id}/links`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Example",
+        url: "example.com/path",
+        icon: "🔗",
+        color: "#3b82f6",
+      }),
+    });
+    s = (await res.json()) as typeof s;
+    const link = s.state.pages.find((p) => p.id === page.id)!.sections[0]!.links[0]!;
+    expect(link.url).toBe("https://example.com/path");
+
+    res = await call(`/api/links/${link.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title: "Renamed", url: "https://example.org", icon: "", thumbnail: "", color: "" }),
+    });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages.find((p) => p.id === page.id)!.sections[0]!.links[0]!.title).toBe("Renamed");
+
+    res = await call(`/api/pages/${page.id}/sections`, {
+      method: "POST",
+      body: JSON.stringify({ title: "Archive" }),
+    });
+    s = (await res.json()) as typeof s;
+    const sections = s.state.pages.find((p) => p.id === page.id)!.sections;
+    const archive = sections[1]!;
+
+    res = await call(`/api/links/${link.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        title: "Moved",
+        url: "https://example.org",
+        icon: "",
+        thumbnail: "",
+        color: "",
+        sectionId: archive.id,
+      }),
+    });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages.find((p) => p.id === page.id)!.sections[0]!.links).toHaveLength(0);
+    expect(s.state.pages.find((p) => p.id === page.id)!.sections[1]!.links[0]!.title).toBe("Moved");
+
+    res = await call(`/api/sections/${archive.id}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages.find((p) => p.id === page.id)!.sections).toHaveLength(1);
+
+    res = await call(`/api/sections/${section.id}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages.find((p) => p.id === page.id)!.sections).toHaveLength(0);
+  });
+
+  test("rejects unsafe URLs, scripts, and bad colors", async () => {
+    const { state: s } = await state();
+    const section = s.pages[0]!.sections[0]!;
+
+    for (const body of [
+      { title: "X", url: "javascript:alert(1)" },
+      { title: "X", url: "data:text/html,hi" },
+      { title: "X", url: "https://example.com", thumbnail: "javascript:alert(1)" },
+      { title: "X", url: "https://example.com", color: "red" },
+    ]) {
+      const res = await call(`/api/sections/${section.id}/links`, { method: "POST", body: JSON.stringify(body) });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  test("normalizes URLs", () => {
+    expect(normalizeUrl("example.com")).toBe("https://example.com/");
+    expect(normalizeUrl("http://192.168.10.207:30013")).toBe("http://192.168.10.207:30013/");
+    expect(normalizeUrl("mailto:me@example.com")).toBe("mailto:me@example.com");
+    expect(normalizeUrl("javascript:alert(1)")).toBeNull();
+    expect(normalizeUrl("file:///etc/passwd")).toBeNull();
+  });
+});
+
+describe("uploads and background", () => {
+  test("accepts a PNG upload and serves it back", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const form = new FormData();
+    form.append("file", new File([png], "dot.png", { type: "image/png" }));
+    const res = await call("/api/uploads", { method: "POST", body: form });
+    expect(res.status).toBe(201);
+    const { url } = (await res.json()) as { url: string };
+    expect(url).toMatch(/^\/uploads\/[a-f0-9-]+\.png$/);
+
+    const image = await call(url);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(png);
+  });
+
+  test("rejects non-image uploads", async () => {
+    const form = new FormData();
+    form.append("file", new File(["<svg></svg>"], "x.svg", { type: "image/svg+xml" }));
+    const res = await call("/api/uploads", { method: "POST", body: form });
+    expect(res.status).toBe(415);
+  });
+
+  test("fetches and caches the Bing daily image", async () => {
+    const imageBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const calls: string[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("HPImageArchive")) {
+        return new Response(
+          JSON.stringify({
+            images: [
+              {
+                startdate: "20261231",
+                url: "/th?id=OHR.Test_1920x1080.jpg",
+                title: "Test title",
+                copyright: "Test copyright",
+                copyrightlink: "https://www.bing.com/search?q=test",
+              },
+            ],
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(imageBytes, { headers: { "content-type": "image/jpeg" } });
+    }) as typeof fetch;
+
+    app.close();
+    app = makeApp({ fetchImpl: fakeFetch, now: () => new Date("2026-12-31T12:00:00Z") });
+
+    const res = await call("/api/background");
+    expect(res.status).toBe(200);
+    const info = (await res.json()) as { date: string; imageUrl: string; title: string };
+    expect(info.date).toBe("20261231");
+    expect(info.title).toBe("Test title");
+    expect(info.imageUrl).toBe("/api/background/image?d=20261231");
+
+    const image = await call(info.imageUrl);
+    expect(image.status).toBe(200);
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(imageBytes);
+
+    await call("/api/background");
+    expect(calls.filter((url) => url.includes("HPImageArchive"))).toHaveLength(1);
+  });
+});
