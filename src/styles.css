@@ -458,6 +458,21 @@ select:focus-visible {
   min-width: 0;
 }
 
+.tile-wrap.is-dragging {
+  opacity: 0.35;
+}
+
+.tile-wrap.is-drop-target .tile-face {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(24, 45, 60, 0.82);
+}
+
+.section-card.is-drop-target .tiles-grid,
+.section-card.is-drop-target .empty-section {
+  outline: 1px dashed rgba(255, 255, 255, 0.35);
+  outline-offset: 6px;
+}
+
 .tile-link {
   display: block;
   border-radius: var(--radius-md);
@@ -1037,6 +1052,24 @@ select:focus-visible {
 }
 
 /* Animations */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 120;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 107, 114, 0.35);
+  border-radius: var(--radius-md);
+  background: rgba(40, 16, 20, 0.94);
+  color: #ffd5d7;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  transform: translateX(-50%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  animation: fade-in 0.16s ease;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

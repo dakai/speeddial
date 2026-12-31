@@ -135,6 +135,50 @@ describe("state and CRUD", () => {
     expect(s.state.pages.find((p) => p.id === page.id)!.sections).toHaveLength(0);
   });
 
+  test("reorders links within a section and moves a link across sections", async () => {
+    const initial = await state();
+    const home = initial.state.pages[0]!;
+    const nas = home.sections[0]!;
+    const everyday = home.sections[1]!;
+    const first = nas.links[0]!;
+    const second = nas.links[1]!;
+    const third = nas.links[2]!;
+
+    let res = await call("/api/links/move", {
+      method: "POST",
+      body: JSON.stringify({ linkId: third.id, sectionId: nas.id, position: 0 }),
+    });
+    expect(res.status).toBe(200);
+    let s = (await res.json()) as Awaited<ReturnType<typeof state>>;
+    expect(s.state.pages[0]!.sections[0]!.links.map((link) => link.title).slice(0, 3)).toEqual([
+      third.title,
+      first.title,
+      second.title,
+    ]);
+
+    res = await call("/api/links/move", {
+      method: "POST",
+      body: JSON.stringify({ linkId: second.id, sectionId: everyday.id, position: 1 }),
+    });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages[0]!.sections[0]!.links.map((link) => link.title)).not.toContain(second.title);
+    expect(s.state.pages[0]!.sections[1]!.links.map((link) => link.title)[1]).toBe(second.title);
+    expect(s.state.pages[0]!.sections[1]!.links).toHaveLength(everyday.links.length + 1);
+
+    res = await call("/api/links/move", {
+      method: "POST",
+      body: JSON.stringify({ linkId: second.id, sectionId: nas.id, position: "bad" }),
+    });
+    expect(res.status).toBe(400);
+
+    res = await call("/api/links/move", {
+      method: "POST",
+      body: JSON.stringify({ linkId: "missing", sectionId: nas.id, position: 0 }),
+    });
+    expect(res.status).toBe(404);
+  });
+
   test("rejects unsafe URLs, scripts, and bad colors", async () => {
     const { state: s } = await state();
     const section = s.pages[0]!.sections[0]!;

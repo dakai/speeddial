@@ -283,6 +283,42 @@ export function createApp(options: AppOptions): App {
     return id;
   }
 
+  function moveLink(linkId: string, targetSectionId: string, rawPosition: number) {
+    const existing = requireLink(linkId);
+    requireSection(targetSectionId);
+    const sourceSectionId = existing.section_id;
+    const targetIds = db
+      .query<{ id: string }, [string, string]>(
+        "SELECT id FROM links WHERE section_id = ? AND id != ? ORDER BY position, created_at",
+      )
+      .all(targetSectionId, linkId)
+      .map((row) => row.id);
+    const position = Math.max(0, Math.min(Math.trunc(rawPosition), targetIds.length));
+    const orderedTarget = [...targetIds.slice(0, position), linkId, ...targetIds.slice(position)];
+    const sourceIds =
+      sourceSectionId === targetSectionId
+        ? []
+        : db
+            .query<{ id: string }, [string, string]>(
+              "SELECT id FROM links WHERE section_id = ? AND id != ? ORDER BY position, created_at",
+            )
+            .all(sourceSectionId, linkId)
+            .map((row) => row.id);
+
+    const tx = db.transaction(() => {
+      if (sourceSectionId !== targetSectionId) {
+        db.query("UPDATE links SET section_id = ? WHERE id = ?").run(targetSectionId, linkId);
+      }
+      orderedTarget.forEach((id, index) => {
+        db.query("UPDATE links SET position = ? WHERE id = ?").run(index, id);
+      });
+      sourceIds.forEach((id, index) => {
+        db.query("UPDATE links SET position = ? WHERE id = ?").run(index, id);
+      });
+    });
+    tx();
+  }
+
   function seed() {
     const seedData: Array<{
       name: string;
@@ -688,6 +724,18 @@ export function createApp(options: AppOptions): App {
       const body = await readJson(req);
       const fields = parseLinkFields(body);
       insertLink(sectionId, fields, nextLinkPosition(sectionId));
+      return stateResponse();
+    }
+
+    if (pathname === "/api/links/move" && method === "POST") {
+      const body = await readJson(req);
+      if (typeof body.linkId !== "string" || typeof body.sectionId !== "string") {
+        throw new HttpError(400, "linkId and sectionId are required.");
+      }
+      if (typeof body.position !== "number" || !Number.isFinite(body.position)) {
+        throw new HttpError(400, "position must be a number.");
+      }
+      moveLink(body.linkId, body.sectionId, body.position);
       return stateResponse();
     }
 

@@ -4,8 +4,14 @@ import type { LinkItem } from "../types";
 type TileProps = {
   link: LinkItem;
   preview?: boolean;
+  dragging?: boolean;
+  dropTarget?: boolean;
   onEdit?: () => void;
   onDelete?: () => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
+  onDragOver?: () => void;
+  onDrop?: () => void;
 };
 
 function isImageRef(value: string): boolean {
@@ -42,7 +48,18 @@ function TileFace({ link }: { link: LinkItem }) {
   );
 }
 
-export function Tile({ link, preview = false, onEdit, onDelete }: TileProps) {
+export function Tile({
+  link,
+  preview = false,
+  dragging = false,
+  dropTarget = false,
+  onEdit,
+  onDelete,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDrop,
+}: TileProps) {
   if (preview) {
     return (
       <div className="tile-preview" aria-label={`Preview of ${link.title}`}>
@@ -52,7 +69,27 @@ export function Tile({ link, preview = false, onEdit, onDelete }: TileProps) {
   }
 
   return (
-    <div className="tile-wrap">
+    <div
+      className={`tile-wrap ${dragging ? "is-dragging" : ""} ${dropTarget ? "is-drop-target" : ""}`}
+      draggable
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", link.id);
+        onDragStart?.();
+      }}
+      onDragEnd={onDragEnd}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "move";
+        onDragOver?.();
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onDrop?.();
+      }}
+    >
       <a
         className="tile-link"
         href={link.url}
@@ -60,6 +97,7 @@ export function Tile({ link, preview = false, onEdit, onDelete }: TileProps) {
         rel="noopener noreferrer"
         title={`${link.title} — ${link.url}`}
         aria-label={`Open ${link.title}`}
+        draggable={false}
       >
         <TileFace link={link} />
       </a>

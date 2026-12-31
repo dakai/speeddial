@@ -4,7 +4,7 @@ import { getBackground, getState, mutateState } from "./api";
 import { ConfirmModal } from "./components/ConfirmModal";
 import { LinkModal, type LinkFields } from "./components/LinkModal";
 import { PromptModal } from "./components/PromptModal";
-import { SectionCard } from "./components/SectionCard";
+import { SectionCard, type DragTarget } from "./components/SectionCard";
 import { Sidebar } from "./components/Sidebar";
 import type { AppState, BackgroundInfo, LinkItem, SectionOption } from "./types";
 
@@ -63,6 +63,9 @@ export default function App() {
   const [loadError, setLoadError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [now, setNow] = useState(() => new Date());
+  const [draggedLink, setDraggedLink] = useState<{ linkId: string; sectionId: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<DragTarget | null>(null);
+  const [toast, setToast] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -89,6 +92,12 @@ export default function App() {
     const timer = window.setInterval(() => setNow(new Date()), 30000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     if (data && !data.pages.some((page) => page.id === activePageId) && data.pages[0]) {
@@ -270,6 +279,47 @@ export default function App() {
     setModal(null);
   }
 
+  function handleLinkDragStart(linkId: string, sectionId: string) {
+    setDraggedLink({ linkId, sectionId });
+  }
+
+  function handleLinkDragEnd() {
+    setDraggedLink(null);
+    setDropTarget(null);
+  }
+
+  function handleLinkDragOver(sectionId: string, linkId: string | null) {
+    if (!draggedLink) return;
+    setDropTarget({ sectionId, linkId });
+  }
+
+  async function handleLinkDrop(sectionId: string, linkId: string | null) {
+    const dragged = draggedLink;
+    setDraggedLink(null);
+    setDropTarget(null);
+    if (!dragged) return;
+
+    const targetSection = pages
+      .flatMap((page) => page.sections)
+      .find((section) => section.id === sectionId);
+    if (!targetSection) return;
+
+    const position = linkId ? targetSection.links.findIndex((link) => link.id === linkId) : targetSection.links.length;
+    if (position < 0) return;
+
+    try {
+      setData(
+        await mutateState("/api/links/move", "POST", {
+          linkId: dragged.linkId,
+          sectionId,
+          position,
+        }),
+      );
+    } catch (caught) {
+      setToast(errorMessage(caught));
+    }
+  }
+
   const appStyle = {
     "--bg-image": background?.imageUrl ? `url("${background.imageUrl}")` : "none",
   } as CSSProperties;
@@ -313,6 +363,8 @@ export default function App() {
               <SectionCard
                 key={section.id}
                 section={section}
+                draggedLinkId={draggedLink?.linkId ?? null}
+                dropTarget={dropTarget}
                 onAddLink={() => openAddLink(section.id)}
                 onEditSection={() => renameSection(section.id, section.title)}
                 onDeleteSection={() => deleteSection(section.id, section.title, section.links.length)}
@@ -321,6 +373,10 @@ export default function App() {
                   const link = section.links.find((item) => item.id === linkId);
                   if (link) deleteLink(linkId, link.title);
                 }}
+                onLinkDragStart={handleLinkDragStart}
+                onLinkDragEnd={handleLinkDragEnd}
+                onLinkDragOver={handleLinkDragOver}
+                onLinkDrop={handleLinkDrop}
               />
             ))}
           </div>
@@ -382,6 +438,12 @@ export default function App() {
           onClose={() => setModal(null)}
           onSave={saveLink}
         />
+      ) : null}
+
+      {toast ? (
+        <div className="toast" role="status">
+          {toast}
+        </div>
       ) : null}
     </div>
   );

@@ -2,25 +2,53 @@ import { Plus, Pencil, Trash2 } from "lucide-react";
 import type { Section } from "../types";
 import { Tile } from "./Tile";
 
+export type DragTarget = { sectionId: string; linkId: string | null };
+
 type SectionCardProps = {
   section: Section;
+  draggedLinkId: string | null;
+  dropTarget: DragTarget | null;
   onAddLink: () => void;
   onEditSection: () => void;
   onDeleteSection: () => void;
   onEditLink: (linkId: string) => void;
   onDeleteLink: (linkId: string) => void;
+  onLinkDragStart: (linkId: string, sectionId: string) => void;
+  onLinkDragEnd: () => void;
+  onLinkDragOver: (sectionId: string, linkId: string | null) => void;
+  onLinkDrop: (sectionId: string, linkId: string | null) => void;
 };
 
 export function SectionCard({
   section,
+  draggedLinkId,
+  dropTarget,
   onAddLink,
   onEditSection,
   onDeleteSection,
   onEditLink,
   onDeleteLink,
+  onLinkDragStart,
+  onLinkDragEnd,
+  onLinkDragOver,
+  onLinkDrop,
 }: SectionCardProps) {
+  const sectionIsDropTarget = dropTarget?.sectionId === section.id && dropTarget.linkId === null;
+
   return (
-    <section className="section-card" aria-labelledby={`section-${section.id}`}>
+    <section
+      className={`section-card ${sectionIsDropTarget ? "is-drop-target" : ""}`}
+      aria-labelledby={`section-${section.id}`}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        onLinkDragOver(section.id, null);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        onLinkDrop(section.id, null);
+      }}
+    >
       <header className="section-header">
         <div className="section-heading">
           <h2 id={`section-${section.id}`}>{section.title}</h2>
@@ -56,8 +84,14 @@ export function SectionCard({
             <Tile
               key={link.id}
               link={link}
+              dragging={draggedLinkId === link.id}
+              dropTarget={dropTarget?.sectionId === section.id && dropTarget.linkId === link.id}
               onEdit={() => onEditLink(link.id)}
               onDelete={() => onDeleteLink(link.id)}
+              onDragStart={() => onLinkDragStart(link.id, section.id)}
+              onDragEnd={onLinkDragEnd}
+              onDragOver={() => onLinkDragOver(section.id, link.id)}
+              onDrop={() => onLinkDrop(section.id, link.id)}
             />
           ))}
         </div>
