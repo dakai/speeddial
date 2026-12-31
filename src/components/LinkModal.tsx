@@ -1,6 +1,6 @@
-import { Upload } from "lucide-react";
+import { Camera, Upload } from "lucide-react";
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { uploadImage } from "../api";
+import { captureScreenshot, uploadImage } from "../api";
 import type { LinkItem, SectionOption } from "../types";
 import { Modal } from "./Modal";
 import { Tile } from "./Tile";
@@ -42,6 +42,7 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<"icon" | "thumbnail" | null>(null);
+  const [capturing, setCapturing] = useState(false);
 
   async function handleUpload(kind: "icon" | "thumbnail", event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -57,6 +58,22 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
       setError(caught instanceof Error ? caught.message : "The image upload failed.");
     } finally {
       setUploading(null);
+    }
+  }
+
+  async function handleCapture() {
+    if (!url.trim()) {
+      setError("Enter a URL first.");
+      return;
+    }
+    setCapturing(true);
+    setError("");
+    try {
+      setIcon(await captureScreenshot(url));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The screenshot capture failed.");
+    } finally {
+      setCapturing(false);
     }
   }
 
@@ -151,6 +168,16 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
                     hidden
                   />
                 </label>
+                <button
+                  type="button"
+                  className="upload-btn"
+                  title="Capture the page as the icon"
+                  onClick={() => void handleCapture()}
+                  disabled={capturing || uploading !== null || busy}
+                >
+                  <Camera size={14} />
+                  <span>{capturing ? "Capturing…" : "Capture"}</span>
+                </button>
               </div>
               <div className="emoji-row" role="group" aria-label="Quick icons">
                 {QUICK_ICONS.map((emoji) => (
@@ -220,7 +247,7 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
           <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="submit" className="btn primary" disabled={busy || uploading !== null}>
+          <button type="submit" className="btn primary" disabled={busy || uploading !== null || capturing}>
             {busy ? "Saving…" : link ? "Save changes" : "Add link"}
           </button>
         </div>

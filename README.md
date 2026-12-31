@@ -9,6 +9,7 @@ Self-hosted homepage with a Speed Dial 2 style UI. GitHub Actions builds the ima
 - Add, edit, and delete collections, sections, and links from the UI.
 - Drag a link tile to reorder it in its section, move it to another section, or append it to the end of a section.
 - Link tiles use one translucent surface with 6px corners. A tile shows an emoji, an image URL, an uploaded icon, or an uploaded thumbnail.
+- The Edit link dialog can capture a page screenshot as the icon. The server uses local headless Chromium and saves the image in the uploads directory.
 - Bing daily background image. The server fetches and caches it in the data volume.
 - SQLite storage at `${DATA_DIR}/speeddial.db` and uploaded images at `${DATA_DIR}/uploads/`.
 - First start seeds a Home collection with the NAS services.

@@ -61,6 +61,15 @@ export async function uploadImage(file: File): Promise<string> {
   return data.url;
 }
 
+export async function captureScreenshot(url: string): Promise<string> {
+  const data = await request<{ url: string }>("/api/screenshot", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  return data.url;
+}
+
 export async function getBackground(): Promise<BackgroundInfo> {
   return request<BackgroundInfo>("/api/background");
 }

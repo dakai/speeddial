@@ -520,7 +520,7 @@ select:focus-visible {
 .tile-icon {
   display: grid;
   place-items: center;
-  padding-bottom: 18px;
+  padding-bottom: 30px;
   color: #fff;
   font-size: 2.05rem;
   line-height: 1;
@@ -975,6 +975,11 @@ select:focus-visible {
 .upload-btn:hover {
   background: rgba(127, 156, 255, 0.14);
   border-color: rgba(127, 156, 255, 0.45);
+}
+
+.upload-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .emoji-row {

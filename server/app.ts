@@ -1,5 +1,7 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 
 export type Link = {
@@ -123,7 +125,7 @@ export function normalizeUrl(raw: string): string | null {
 
 function isAllowedImageRef(value: string): boolean {
   if (value === "") return true;
-  if (value.startsWith("/uploads/")) return /^\/uploads\/[A-Za-z0-9_-]+\.(png|jpg|jpeg|webp|gif|avif)$/.test(value);
+  if (value.startsWith("/uploads/")) return /^\/uploads\/[A-Za-z0-9_-]+\.(png|jpg|jpeg|webp|gif|avif)(\?v=\d+)?$/.test(value);
   return normalizeUrl(value) !== null;
 }
 
@@ -561,6 +563,58 @@ export function createApp(options: AppOptions): App {
     );
   }
 
+  function findScreenshotBrowser(): string | null {
+    const configured = process.env.SCREENSHOT_BROWSER?.trim();
+    if (configured) return Bun.which(configured) ?? null;
+    for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
+      const found = Bun.which(name);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  async function capturePageScreenshot(rawUrl: string): Promise<string> {
+    const browser = findScreenshotBrowser();
+    if (!browser) throw new HttpError(503, "The screenshot browser is not installed on the server.");
+    const hash = createHash("sha256").update(rawUrl).digest("hex").slice(0, 24);
+    const name = `shot-${hash}.png`;
+    const output = join(uploadsDir, name);
+    const profileDir = mkdtempSync(join(tmpdir(), "speeddial-shot-"));
+    try {
+      const proc = Bun.spawn(
+        [
+          browser,
+          "--headless=new",
+          "--no-sandbox",
+          "--disable-gpu",
+          "--disable-dev-shm-usage",
+          "--hide-scrollbars",
+          "--force-device-scale-factor=1",
+          "--window-size=512,512",
+          "--virtual-time-budget=4000",
+          `--user-data-dir=${profileDir}`,
+          `--screenshot=${output}`,
+          rawUrl,
+        ],
+        { stdout: "ignore", stderr: "ignore" },
+      );
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        proc.kill();
+      }, 20000);
+      const code = await proc.exited;
+      clearTimeout(timer);
+      if (timedOut) throw new HttpError(504, "The page screenshot timed out.");
+      if (code !== 0 || !existsSync(output) || statSync(output).size === 0) {
+        throw new HttpError(502, "Could not capture the page screenshot.");
+      }
+      return `/uploads/${name}?v=${Date.now()}`;
+    } finally {
+      rmSync(profileDir, { recursive: true, force: true });
+    }
+  }
+
   async function handleUpload(req: Request): Promise<Response> {
     const length = Number(req.headers.get("content-length") ?? 0);
     if (length > MAX_UPLOAD_BYTES + 1024 * 1024) throw new HttpError(413, "Image is too large.");
@@ -654,6 +708,16 @@ export function createApp(options: AppOptions): App {
 
     if (pathname === "/api/background/image" && method === "GET") {
       return handleBackgroundImage(url);
+    }
+
+    if (pathname === "/api/screenshot" && method === "POST") {
+      const body = await readJson(req);
+      const rawUrl = requireText(body.url, "URL", 2048);
+      const normalized = normalizeUrl(rawUrl);
+      if (!normalized || !/^https?:\/\//i.test(normalized)) {
+        throw new HttpError(400, "URL must use http or https.");
+      }
+      return jsonResponse({ url: await capturePageScreenshot(normalized) });
     }
 
     if (pathname === "/api/uploads" && method === "POST") {
