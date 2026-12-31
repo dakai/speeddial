@@ -51,10 +51,11 @@ The container listens on port 8080 and stores all state in `/data`.
 
 ## GitHub image
 
-The workflow `.github/workflows/image.yml` runs on each push to `main`. It builds `linux/amd64` and pushes these tags to two registries:
+The workflow `.github/workflows/image.yml` runs on each push to `main`. It builds `linux/amd64` and pushes these tags to `registry.answer42.xyz/speeddial`:
 
-- `ghcr.io/dakai/speeddial:latest`, `:sha-<short>`, `:sha-<full>` (private package)
-- `registry.answer42.xyz/speeddial:latest`, `:sha-<short>`, `:sha-<full>` (private registry)
+- `latest`
+- `sha-<short>`
+- `sha-<full>`
 
 The workflow needs repository secrets `REGISTRY_USERNAME` and `REGISTRY_PASSWORD` for `registry.answer42.xyz`.
 
