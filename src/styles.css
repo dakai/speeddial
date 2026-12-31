@@ -463,7 +463,6 @@ select:focus-visible {
 }
 
 .tile-wrap.is-drop-target .tile-face {
-  border-color: rgba(255, 255, 255, 0.45);
   background: rgba(18, 30, 42, 0.6);
 }
 
@@ -488,7 +487,7 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 0;
   border-radius: var(--radius-md);
   background: rgba(8, 12, 18, 0.36);
   box-shadow: none;
@@ -499,7 +498,6 @@ select:focus-visible {
 .tile-link:hover .tile-face,
 .tile-wrap:focus-within .tile-face {
   transform: translateY(-1px);
-  border-color: rgba(255, 255, 255, 0.2);
   background: rgba(10, 16, 24, 0.46);
 }
 
