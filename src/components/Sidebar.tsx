@@ -38,7 +38,7 @@ export function Sidebar({ pages, activePageId, onSelect, onAddPage, onRenamePage
         {pages.map((page) => {
           const active = page.id === activePageId;
           return (
-            <div key={page.id} className="page-row">
+            <div key={page.id} className={`page-row ${active ? "active" : ""}`}>
               <button
                 type="button"
                 className="page-select"

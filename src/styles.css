@@ -221,6 +221,10 @@ select:focus-visible {
   background: rgba(255, 255, 255, 0.055);
 }
 
+.page-row.active {
+  background: rgba(255, 255, 255, 0.085);
+}
+
 .page-select {
   display: flex;
   min-width: 0;
