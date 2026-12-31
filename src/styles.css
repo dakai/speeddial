@@ -464,7 +464,7 @@ select:focus-visible {
 
 .tile-wrap.is-drop-target .tile-face {
   border-color: rgba(255, 255, 255, 0.45);
-  background: rgba(24, 45, 60, 0.82);
+  background: rgba(18, 30, 42, 0.6);
 }
 
 .section-card.is-drop-target .tiles-grid,
@@ -490,17 +490,17 @@ select:focus-visible {
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-md);
-  background: rgba(13, 25, 35, 0.56);
+  background: rgba(8, 12, 18, 0.36);
   box-shadow: none;
-  backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(10px) saturate(1.35);
   transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
 }
 
 .tile-link:hover .tile-face,
 .tile-wrap:focus-within .tile-face {
   transform: translateY(-1px);
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(18, 34, 47, 0.7);
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(10, 16, 24, 0.46);
 }
 
 .tile-link:active .tile-face {
@@ -508,7 +508,7 @@ select:focus-visible {
 }
 
 .tile-face.has-thumbnail {
-  background: rgba(13, 25, 35, 0.72);
+  background: rgba(8, 12, 18, 0.5);
 }
 
 .tile-thumbnail {
@@ -544,7 +544,7 @@ select:focus-visible {
   flex-direction: column;
   gap: 1px;
   padding: 24px 10px 8px;
-  background: transparent;
+  background: linear-gradient(180deg, transparent, rgba(4, 7, 13, 0.45));
   text-align: left;
 }
 
@@ -566,7 +566,7 @@ select:focus-visible {
 
 .tile-host {
   overflow: hidden;
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(255, 255, 255, 0.78);
   font-size: 0.65rem;
   line-height: 1.25;
   text-overflow: ellipsis;
