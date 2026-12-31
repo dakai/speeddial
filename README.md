@@ -49,11 +49,12 @@ The container listens on port 8080 and stores all state in `/data`.
 
 ## GitHub image
 
-The workflow `.github/workflows/image.yml` runs on each push to `main`. It builds `linux/amd64` and pushes these tags to GHCR:
+The workflow `.github/workflows/image.yml` runs on each push to `main`. It builds `linux/amd64` and pushes these tags to two registries:
 
-- `ghcr.io/dakai/speeddial:latest`
-- `ghcr.io/dakai/speeddial:sha-<short>`
-- `ghcr.io/dakai/speeddial:sha-<full>`
+- `ghcr.io/dakai/speeddial:latest`, `:sha-<short>`, `:sha-<full>` (private package)
+- `registry.answer42.xyz/speeddial:latest`, `:sha-<short>`, `:sha-<full>` (private registry)
+
+The workflow needs repository secrets `REGISTRY_USERNAME` and `REGISTRY_PASSWORD` for `registry.answer42.xyz`.
 
 ## TrueNAS deployment
 
@@ -64,9 +65,17 @@ mkdir -p /mnt/nashdd/appdata/speeddial/data
 chown -R 1000:1000 /mnt/nashdd/appdata/speeddial/data
 ```
 
-The app publishes port 8095 on the NAS. Open `http://192.168.10.207:8095`.
+Add a TrueNAS app registry credential for `https://registry.answer42.xyz` before the first pull. The deployed app uses:
 
-To pin a release, replace `:latest` with the full `sha-<commit>` tag from the workflow run.
+- App name: `speeddial`
+- Container: `ix-speeddial-speeddial-1`
+- Image: `registry.answer42.xyz/speeddial:sha-<full commit>`
+- Port: `8095` on the NAS
+- Data volume: `/mnt/nashdd/appdata/speeddial/data:/data`
+
+Open `http://192.168.10.207:8095`.
+
+To deploy a new build, change the image tag to the new full `sha-<commit>` tag and update the app. To re-pull a floating `:latest` tag, run `midclt call app.pull_images speeddial` on the NAS.
 
 ## Notes
 

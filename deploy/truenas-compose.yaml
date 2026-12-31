@@ -1,6 +1,6 @@
 services:
   speeddial:
-    image: ghcr.io/dakai/speeddial:latest
+    image: registry.answer42.xyz/speeddial:latest
     pull_policy: always
     init: true
     restart: unless-stopped
