@@ -6,6 +6,7 @@ type TileProps = {
   preview?: boolean;
   dragging?: boolean;
   dropTarget?: boolean;
+  dragActive?: boolean;
   onEdit?: () => void;
   onDelete?: () => void;
   onDragStart?: () => void;
@@ -53,6 +54,7 @@ export function Tile({
   preview = false,
   dragging = false,
   dropTarget = false,
+  dragActive = true,
   onEdit,
   onDelete,
   onDragStart,
@@ -79,12 +81,14 @@ export function Tile({
       }}
       onDragEnd={onDragEnd}
       onDragOver={(event) => {
+        if (!dragActive) return;
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = "move";
         onDragOver?.();
       }}
       onDrop={(event) => {
+        if (!dragActive) return;
         event.preventDefault();
         event.stopPropagation();
         onDrop?.();

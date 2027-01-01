@@ -407,6 +407,26 @@ select:focus-visible {
   gap: 10px;
   margin-bottom: 10px;
   padding: 0 2px;
+  cursor: grab;
+}
+
+.section-header:active {
+  cursor: grabbing;
+}
+
+.section-grip {
+  flex: 0 0 auto;
+  color: var(--faint);
+}
+
+.section-card.is-section-dragging {
+  opacity: 0.45;
+}
+
+.section-card.is-section-drop-target {
+  outline: 1px dashed rgba(255, 255, 255, 0.35);
+  outline-offset: 6px;
+  border-radius: var(--radius-md);
 }
 
 .section-heading {

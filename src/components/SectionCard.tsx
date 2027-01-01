@@ -1,4 +1,4 @@
-import { Plus, Settings, Trash2 } from "lucide-react";
+import { GripVertical, Plus, Settings, Trash2 } from "lucide-react";
 import type { Section } from "../types";
 import { Tile } from "./Tile";
 
@@ -8,6 +8,8 @@ type SectionCardProps = {
   section: Section;
   draggedLinkId: string | null;
   dropTarget: DragTarget | null;
+  draggedSectionId: string | null;
+  sectionDropTarget: boolean;
   onAddLink: () => void;
   onSectionSettings: () => void;
   onDeleteSection: () => void;
@@ -17,12 +19,18 @@ type SectionCardProps = {
   onLinkDragEnd: () => void;
   onLinkDragOver: (sectionId: string, linkId: string | null) => void;
   onLinkDrop: (sectionId: string, linkId: string | null) => void;
+  onSectionDragStart: (sectionId: string) => void;
+  onSectionDragEnd: () => void;
+  onSectionDragOver: (sectionId: string) => void;
+  onSectionDrop: (sectionId: string) => void;
 };
 
 export function SectionCard({
   section,
   draggedLinkId,
   dropTarget,
+  draggedSectionId,
+  sectionDropTarget,
   onAddLink,
   onSectionSettings,
   onDeleteSection,
@@ -32,25 +40,55 @@ export function SectionCard({
   onLinkDragEnd,
   onLinkDragOver,
   onLinkDrop,
+  onSectionDragStart,
+  onSectionDragEnd,
+  onSectionDragOver,
+  onSectionDrop,
 }: SectionCardProps) {
   const sectionIsDropTarget = dropTarget?.sectionId === section.id && dropTarget.linkId === null;
+  const sectionIsDragging = draggedSectionId === section.id;
 
   return (
     <section
-      className={`section-card ${sectionIsDropTarget ? "is-drop-target" : ""}`}
+      className={`section-card ${sectionIsDropTarget ? "is-drop-target" : ""} ${sectionIsDragging ? "is-section-dragging" : ""} ${sectionDropTarget ? "is-section-drop-target" : ""}`}
       aria-labelledby={`section-${section.id}`}
       onDragOver={(event) => {
+        if (draggedSectionId) {
+          if (draggedSectionId === section.id) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          onSectionDragOver(section.id);
+          return;
+        }
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
         onLinkDragOver(section.id, null);
       }}
       onDrop={(event) => {
+        if (draggedSectionId) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (draggedSectionId !== section.id) onSectionDrop(section.id);
+          return;
+        }
         event.preventDefault();
         onLinkDrop(section.id, null);
       }}
     >
-      <header className="section-header">
+      <header
+        className="section-header"
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", section.id);
+          const card = event.currentTarget.closest(".section-card");
+          if (card) event.dataTransfer.setDragImage(card, 24, 24);
+          onSectionDragStart(section.id);
+        }}
+        onDragEnd={onSectionDragEnd}
+      >
         <div className="section-heading">
+          <GripVertical size={14} className="section-grip" aria-hidden="true" />
           <h2 id={`section-${section.id}`}>{section.title}</h2>
           <span className="count-pill">{section.links.length}</span>
         </div>
@@ -92,6 +130,7 @@ export function SectionCard({
               link={link}
               dragging={draggedLinkId === link.id}
               dropTarget={dropTarget?.sectionId === section.id && dropTarget.linkId === link.id}
+              dragActive={draggedLinkId !== null}
               onEdit={() => onEditLink(link.id)}
               onDelete={() => onDeleteLink(link.id)}
               onDragStart={() => onLinkDragStart(link.id, section.id)}

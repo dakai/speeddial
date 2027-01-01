@@ -336,6 +336,24 @@ export function createApp(options: AppOptions): App {
     tx();
   }
 
+  function moveSection(sectionId: string, rawPosition: number) {
+    const existing = requireSection(sectionId);
+    const ids = db
+      .query<{ id: string }, [string, string]>(
+        "SELECT id FROM sections WHERE page_id = ? AND id != ? ORDER BY position, created_at",
+      )
+      .all(existing.page_id, sectionId)
+      .map((row) => row.id);
+    const position = Math.max(0, Math.min(Math.trunc(rawPosition), ids.length));
+    const ordered = [...ids.slice(0, position), sectionId, ...ids.slice(position)];
+    const tx = db.transaction(() => {
+      ordered.forEach((id, index) => {
+        db.query("UPDATE sections SET position = ? WHERE id = ?").run(index, id);
+      });
+    });
+    tx();
+  }
+
   function seed() {
     const seedData: Array<{
       name: string;
@@ -826,6 +844,18 @@ export function createApp(options: AppOptions): App {
       const body = await readJson(req);
       const title = requireText(body.title, "Section title", 80);
       insertSection(pageId, title, nextSectionPosition(pageId));
+      return stateResponse();
+    }
+
+    if (pathname === "/api/sections/move" && method === "POST") {
+      const body = await readJson(req);
+      if (typeof body.sectionId !== "string") {
+        throw new HttpError(400, "sectionId is required.");
+      }
+      if (typeof body.position !== "number" || !Number.isFinite(body.position)) {
+        throw new HttpError(400, "position must be a number.");
+      }
+      moveSection(body.sectionId, body.position);
       return stateResponse();
     }
 

@@ -197,6 +197,41 @@ describe("state and CRUD", () => {
     expect(res.status).toBe(400);
   });
 
+  test("reorders sections within a page", async () => {
+    const initial = await state();
+    const home = initial.state.pages[0]!;
+    const first = home.sections[0]!;
+    const second = home.sections[1]!;
+
+    let res = await call("/api/sections/move", {
+      method: "POST",
+      body: JSON.stringify({ sectionId: first.id, position: 1 }),
+    });
+    expect(res.status).toBe(200);
+    let s = (await res.json()) as StateResponse;
+    expect(s.state.pages[0]!.sections.map((section) => section.title)).toEqual([second.title, first.title]);
+
+    res = await call("/api/sections/move", {
+      method: "POST",
+      body: JSON.stringify({ sectionId: first.id, position: 0 }),
+    });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as StateResponse;
+    expect(s.state.pages[0]!.sections.map((section) => section.title)).toEqual([first.title, second.title]);
+
+    res = await call("/api/sections/move", {
+      method: "POST",
+      body: JSON.stringify({ sectionId: first.id, position: "bad" }),
+    });
+    expect(res.status).toBe(400);
+
+    res = await call("/api/sections/move", {
+      method: "POST",
+      body: JSON.stringify({ sectionId: "missing", position: 0 }),
+    });
+    expect(res.status).toBe(404);
+  });
+
   test("reorders links within a section and moves a link across sections", async () => {
     const initial = await state();
     const home = initial.state.pages[0]!;

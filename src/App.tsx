@@ -72,6 +72,8 @@ export default function App() {
   const [now, setNow] = useState(() => new Date());
   const [draggedLink, setDraggedLink] = useState<{ linkId: string; sectionId: string } | null>(null);
   const [dropTarget, setDropTarget] = useState<DragTarget | null>(null);
+  const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
+  const [sectionDropTargetId, setSectionDropTargetId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
 
   useEffect(() => {
@@ -283,6 +285,8 @@ export default function App() {
   }
 
   function handleLinkDragStart(linkId: string, sectionId: string) {
+    setDraggedSectionId(null);
+    setSectionDropTargetId(null);
     setDraggedLink({ linkId, sectionId });
   }
 
@@ -318,6 +322,36 @@ export default function App() {
           position,
         }),
       );
+    } catch (caught) {
+      setToast(errorMessage(caught));
+    }
+  }
+
+  function handleSectionDragStart(sectionId: string) {
+    setDraggedLink(null);
+    setDropTarget(null);
+    setDraggedSectionId(sectionId);
+  }
+
+  function handleSectionDragEnd() {
+    setDraggedSectionId(null);
+    setSectionDropTargetId(null);
+  }
+
+  function handleSectionDragOver(sectionId: string) {
+    if (!draggedSectionId || draggedSectionId === sectionId) return;
+    setSectionDropTargetId(sectionId);
+  }
+
+  async function handleSectionDrop(targetSectionId: string) {
+    const dragged = draggedSectionId;
+    setDraggedSectionId(null);
+    setSectionDropTargetId(null);
+    if (!dragged || dragged === targetSectionId || !activePage) return;
+    const position = activePage.sections.findIndex((section) => section.id === targetSectionId);
+    if (position < 0) return;
+    try {
+      setData(await mutateState("/api/sections/move", "POST", { sectionId: dragged, position }));
     } catch (caught) {
       setToast(errorMessage(caught));
     }
@@ -368,6 +402,8 @@ export default function App() {
                 section={section}
                 draggedLinkId={draggedLink?.linkId ?? null}
                 dropTarget={dropTarget}
+                draggedSectionId={draggedSectionId}
+                sectionDropTarget={sectionDropTargetId === section.id}
                 onAddLink={() => openAddLink(section.id)}
                 onSectionSettings={() => openSectionSettings(section.id, section.title, section.layout)}
                 onDeleteSection={() => deleteSection(section.id, section.title, section.links.length)}
@@ -380,6 +416,10 @@ export default function App() {
                 onLinkDragEnd={handleLinkDragEnd}
                 onLinkDragOver={handleLinkDragOver}
                 onLinkDrop={handleLinkDrop}
+                onSectionDragStart={handleSectionDragStart}
+                onSectionDragEnd={handleSectionDragEnd}
+                onSectionDragOver={handleSectionDragOver}
+                onSectionDrop={handleSectionDrop}
               />
             ))}
           </div>

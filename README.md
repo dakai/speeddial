@@ -9,6 +9,7 @@ Self-hosted homepage with a Speed Dial 2 style UI. GitHub Actions builds the ima
 - Section settings rename a section and switch its layout: Tile (grid of cards) or Stack (compact one-column rows).
 - Add, edit, and delete collections, sections, and links from the UI.
 - Drag a link tile to reorder it in its section, move it to another section, or append it to the end of a section.
+- Drag a section header to reorder sections within the collection.
 - Link tiles use one translucent surface with 6px corners. A tile shows an emoji, an image URL, an uploaded icon, or an uploaded thumbnail.
 - The Edit link dialog can search 3,000+ Dashboard Icons (homarr-labs/dashboard-icons, Apache-2.0) and apply a service logo as the icon. Icons load from the jsDelivr CDN. Regenerate the search index with `bun scripts/gen-dashboard-icons.mjs`.
 - The Edit link dialog can capture a page screenshot as the icon. The server uses local headless Chromium when it is installed, otherwise it uses Microlink for public URLs. Local network URLs need local Chromium or the Upload button.
