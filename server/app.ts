@@ -301,11 +301,11 @@ export function createApp(options: AppOptions): App {
       sourceSectionId === targetSectionId
         ? []
         : db
-            .query<{ id: string }, [string, string]>(
-              "SELECT id FROM links WHERE section_id = ? AND id != ? ORDER BY position, created_at",
-            )
-            .all(sourceSectionId, linkId)
-            .map((row) => row.id);
+          .query<{ id: string }, [string, string]>(
+            "SELECT id FROM links WHERE section_id = ? AND id != ? ORDER BY position, created_at",
+          )
+          .all(sourceSectionId, linkId)
+          .map((row) => row.id);
 
     const tx = db.transaction(() => {
       if (sourceSectionId !== targetSectionId) {
@@ -329,34 +329,34 @@ export function createApp(options: AppOptions): App {
         links: Array<{ title: string; url: string; icon: string; color: string }>;
       }>;
     }> = [
-      {
-        name: "Home",
-        sections: [
-          {
-            title: "NAS Services",
-            links: [
-              { title: "TrueNAS", url: "http://192.168.10.207:81", icon: "🗄️", color: "#0ea5e9" },
-              { title: "Jellyfin", url: "http://192.168.10.207:30013", icon: "🎬", color: "#7c3aed" },
-              { title: "Kavita", url: "http://192.168.10.207:30069", icon: "📚", color: "#f59e0b" },
-              { title: "AriaNg", url: "http://192.168.10.207:6880", icon: "⬇️", color: "#10b981" },
-              { title: "BirdNET-Go", url: "http://192.168.10.207:8080", icon: "🐦", color: "#22c55e" },
-              { title: "Unmanic", url: "http://192.168.10.207:30123", icon: "🎞️", color: "#ef4444" },
-              { title: "Jackett", url: "http://192.168.10.207:30118", icon: "🔎", color: "#64748b" },
-              { title: "Fugleramme", url: "http://192.168.10.207:8090", icon: "🖼️", color: "#ec4899" },
-            ],
-          },
-          {
-            title: "Everyday",
-            links: [
-              { title: "GitHub", url: "https://github.com", icon: "🐙", color: "#24292f" },
-              { title: "YouTube", url: "https://youtube.com", icon: "▶️", color: "#dc2626" },
-              { title: "Hacker News", url: "https://news.ycombinator.com", icon: "🟠", color: "#f97316" },
-              { title: "Wikipedia", url: "https://wikipedia.org", icon: "🌐", color: "#475569" },
-            ],
-          },
-        ],
-      },
-    ];
+        {
+          name: "Home",
+          sections: [
+            {
+              title: "NAS Services",
+              links: [
+                { title: "TrueNAS", url: "http://192.168.10.207:81", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/truenas.svg", color: "#0ea5e9" },
+                { title: "Jellyfin", url: "http://192.168.10.207:30013", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/jellyfin.svg", color: "#7c3aed" },
+                { title: "Kavita", url: "http://192.168.10.207:30069", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/kavita.svg", color: "#f59e0b" },
+                { title: "AriaNg", url: "http://192.168.10.207:6880", icon: "⬇️", color: "#10b981" },
+                { title: "BirdNET-Go", url: "http://192.168.10.207:8080", icon: "🐦", color: "#22c55e" },
+                { title: "Unmanic", url: "http://192.168.10.207:30123", icon: "🎞️", color: "#ef4444" },
+                { title: "Jackett", url: "http://192.168.10.207:30118", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/jackett-light.svg", color: "#64748b" },
+                { title: "Fugleramme", url: "http://192.168.10.207:8090", icon: "🖼️", color: "#ec4899" },
+              ],
+            },
+            {
+              title: "Everyday",
+              links: [
+                { title: "GitHub", url: "https://github.com", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/github-light.svg", color: "#24292f" },
+                { title: "YouTube", url: "https://youtube.com", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/youtube.svg", color: "#dc2626" },
+                { title: "Hacker News", url: "https://news.ycombinator.com", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/hacker-news.svg", color: "#f97316" },
+                { title: "Wikipedia", url: "https://wikipedia.org", icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/wikipedia-light.svg", color: "#475569" },
+              ],
+            },
+          ],
+        },
+      ];
 
     const seedTx = db.transaction(() => {
       seedData.forEach((page, pageIndex) => {

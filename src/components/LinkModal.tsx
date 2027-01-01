@@ -1,5 +1,5 @@
-import { Camera, Upload } from "lucide-react";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { Camera, Search, Upload } from "lucide-react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { captureScreenshot, uploadImage } from "../api";
 import type { LinkItem, SectionOption } from "../types";
 import { Modal } from "./Modal";
@@ -21,6 +21,7 @@ type LinkModalProps = {
 };
 
 const QUICK_ICONS = ["🏠", "📺", "🎬", "📚", "🎵", "⚙️", "☁️", "🔎", "⬇️", "🎮", "📝", "🧰", "🌐", "📷", "💡", "🐦"];
+const DASHBOARD_ICON_BASE = "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/";
 
 function isImageRef(value: string): boolean {
   return /^https?:\/\//i.test(value) || value.startsWith("/uploads/");
@@ -43,6 +44,18 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState<"icon" | "thumbnail" | null>(null);
   const [capturing, setCapturing] = useState(false);
+  const [iconQuery, setIconQuery] = useState("");
+  const [dashboardIcons, setDashboardIcons] = useState<[string, string][] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void import("../data/dashboard-icons.json").then((module) => {
+      if (live) setDashboardIcons(module.default as [string, string][]);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function handleUpload(kind: "icon" | "thumbnail", event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -105,6 +118,21 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
     thumbnail,
     color: "",
   };
+
+  const iconQueryKey = iconQuery.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  const iconMatches = dashboardIcons && iconQueryKey
+    ? dashboardIcons
+      .filter(
+        ([name, file]) =>
+          name.toLowerCase().replace(/[^a-z0-9]/g, "").includes(iconQueryKey) ||
+          file.toLowerCase().replace(/[^a-z0-9]/g, "").includes(iconQueryKey),
+      )
+      .sort(
+        (a, b) =>
+          Number(b[0].toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(iconQueryKey)) -
+          Number(a[0].toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(iconQueryKey)),
+      )
+    : [];
 
   return (
     <Modal title={link ? "Edit link" : "Add link"} onClose={onClose} wide>
@@ -192,6 +220,50 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
                   </button>
                 ))}
               </div>
+              <div className="dashboard-search">
+                <Search size={14} />
+                <input
+                  type="search"
+                  value={iconQuery}
+                  onChange={(event) => setIconQuery(event.target.value)}
+                  placeholder="Search Dashboard Icons (Jellyfin, Kavita, Pi-hole…)"
+                  aria-label="Search Dashboard Icons"
+                  maxLength={100}
+                />
+              </div>
+              {iconQueryKey ? (
+                iconMatches.length ? (
+                  <>
+                    <div className="dashboard-results" role="group" aria-label="Dashboard Icons">
+                      {iconMatches.slice(0, 24).map(([name, file]) => {
+                        const iconUrl = `${DASHBOARD_ICON_BASE}${file}`;
+                        return (
+                          <button
+                            key={file}
+                            type="button"
+                            className={`dashboard-btn ${icon === iconUrl ? "selected" : ""}`}
+                            onClick={() => setIcon(iconUrl)}
+                            aria-label={`Use ${name} icon`}
+                            title={name}
+                          >
+                            <img src={iconUrl} alt="" loading="lazy" />
+                            <span>{name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {iconMatches.length > 24 ? (
+                      <p className="dashboard-count">
+                        Showing 24 of {iconMatches.length} matches. Keep typing to narrow down.
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="dashboard-count">
+                    {dashboardIcons ? "No Dashboard Icons match that search." : "Loading Dashboard Icons…"}
+                  </p>
+                )
+              ) : null}
               {icon && isImageRef(icon) ? (
                 <div className="asset-preview">
                   <img src={icon} alt="Icon preview" />

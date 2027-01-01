@@ -23,7 +23,7 @@ async function state() {
   const res = await call("/api/state");
   expect(res.status).toBe(200);
   return (await res.json()) as {
-    state: { pages: Array<{ id: string; name: string; sections: Array<{ id: string; title: string; links: Array<{ id: string; title: string; url: string }> }> }> };
+    state: { pages: Array<{ id: string; name: string; sections: Array<{ id: string; title: string; links: Array<{ id: string; title: string; url: string; icon: string }> }> }> };
   };
 }
 
@@ -44,6 +44,31 @@ describe("state and CRUD", () => {
     expect(s.pages[0]!.name).toBe("Home");
     expect(s.pages[0]!.sections.length).toBeGreaterThanOrEqual(2);
     expect(s.pages[0]!.sections[0]!.links.length).toBeGreaterThan(0);
+  });
+
+  test("seeds Dashboard Icons logos and accepts a CDN icon URL", async () => {
+    let { state: s } = await state();
+    const home = s.pages[0]!;
+    const byTitle = new Map(home.sections.flatMap((section) => section.links).map((link) => [link.title, link.icon]));
+    expect(byTitle.get("Jellyfin")).toBe("https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/jellyfin.svg");
+    expect(byTitle.get("Kavita")).toContain("kavita.svg");
+    expect(byTitle.get("Jackett")).toContain("jackett-light.svg");
+    expect(byTitle.get("GitHub")).toContain("github-light.svg");
+    expect(byTitle.get("AriaNg")).toBe("⬇️");
+
+    const res = await call(`/api/sections/${home.sections[0]!.id}/links`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Pi-hole",
+        url: "http://192.168.10.207:8053/admin",
+        icon: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/pi-hole.svg",
+      }),
+    });
+    expect(res.status).toBe(200);
+    s = (await res.json()).state as typeof s;
+    expect(s.pages[0]!.sections[0]!.links.find((link) => link.title === "Pi-hole")!.icon).toBe(
+      "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/pi-hole.svg",
+    );
   });
 
   test("creates, renames, and deletes pages while keeping one page", async () => {
