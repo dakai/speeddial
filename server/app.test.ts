@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApp, normalizeUrl, type App, type AppOptions } from "./app.ts";
+import { createApp, normalizeUrl, type App, type AppOptions, type JournalEntry } from "./app.ts";
 
 let dataDir: string;
 let app: App;
@@ -364,5 +364,100 @@ describe("uploads and background", () => {
 
     await call("/api/background");
     expect(calls.filter((url) => url.includes("HPImageArchive"))).toHaveLength(1);
+  });
+});
+
+type JournalResponse = {
+  day: string;
+  today: string;
+  month: string;
+  entries: JournalEntry[];
+  calendar: Record<string, number>;
+};
+
+describe("bullet journal todo API", () => {
+  test("creates, edits, completes, and deletes entries", async () => {
+    let res = await call("/api/todo", { method: "POST", body: JSON.stringify({ text: "Buy milk", kind: "task" }) });
+    expect(res.status).toBe(201);
+    const created = ((await res.json()) as { entry: JournalEntry }).entry;
+    expect(created.kind).toBe("task");
+    expect(created.status).toBe("open");
+    const today = new Date();
+    const expectedDay = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    expect(created.day).toBe(expectedDay);
+
+    res = await call(`/api/todo/${created.id}`, { method: "PATCH", body: JSON.stringify({ status: "done" }) });
+    expect(res.status).toBe(200);
+    const donePayload = (await res.json()) as { entry: JournalEntry };
+    expect(donePayload.entry.status).toBe("done");
+
+    res = await call(`/api/todo/${created.id}`, { method: "PATCH", body: JSON.stringify({ text: "Buy oat milk" }) });
+    const editPayload = (await res.json()) as { entry: JournalEntry };
+    expect(editPayload.entry.text).toBe("Buy oat milk");
+
+    res = await call(`/api/todo/${created.id}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    res = await call(`/api/todo/${created.id}`, { method: "DELETE" });
+    expect(res.status).toBe(404);
+  });
+
+  test("validates kind, status, day, and text", async () => {
+    let res = await call("/api/todo", { method: "POST", body: JSON.stringify({ text: "x", kind: "meeting" }) });
+    expect(res.status).toBe(400);
+    res = await call("/api/todo", { method: "POST", body: JSON.stringify({ text: "x", day: "2027-02-30" }) });
+    expect(res.status).toBe(400);
+    res = await call("/api/todo", { method: "POST", body: JSON.stringify({ text: "x", kind: "note", status: "done" }) });
+    expect(res.status).toBe(400);
+    res = await call("/api/todo", { method: "POST", body: JSON.stringify({ text: "   " }) });
+    expect(res.status).toBe(400);
+    res = await call("/api/todo?day=bad");
+    expect(res.status).toBe(400);
+    res = await call("/api/todo?month=2027-13");
+    expect(res.status).toBe(400);
+  });
+
+  test("auto-migrates undone tasks to today and keeps done tasks, events, and notes", async () => {
+    app.close();
+    app = makeApp({ now: () => new Date(2027, 0, 3, 12, 0, 0) });
+    const post = async (body: Record<string, unknown>) => {
+      const res = await call("/api/todo", { method: "POST", body: JSON.stringify(body) });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { entry: JournalEntry }).entry;
+    };
+    const oldTask = await post({ text: "Renew passport", day: "2027-01-01" });
+    const doneTask = await post({ text: "Pay rent", day: "2027-01-01" });
+    await call(`/api/todo/${doneTask.id}`, { method: "PATCH", body: JSON.stringify({ status: "done" }) });
+    const oldEvent = await post({ text: "Dentist", kind: "event", day: "2027-01-01" });
+    const oldNote = await post({ text: "Idea", kind: "note", day: "2027-01-01" });
+    const earlierTask = await post({ text: "Call bank", day: "2027-01-02" });
+
+    const res = await call("/api/todo?day=2027-01-03");
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as JournalResponse;
+    expect(data.today).toBe("2027-01-03");
+    const todayTasks = data.entries.filter((entry) => entry.kind === "task");
+    expect(todayTasks.map((entry) => entry.text)).toEqual(["Renew passport", "Call bank"]);
+    expect(todayTasks[0]!.migratedFrom).toBe("2027-01-01");
+    expect(todayTasks[1]!.migratedFrom).toBe("2027-01-02");
+
+    const jan1Res = await call("/api/todo?day=2027-01-01");
+    const jan1 = (await jan1Res.json()) as JournalResponse;
+    const migratedOld = jan1.entries.find((entry) => entry.id === oldTask.id)!;
+    expect(migratedOld.status).toBe("migrated");
+    expect(migratedOld.migratedTo).toBe(todayTasks[0]!.id);
+    expect(jan1.entries.find((entry) => entry.id === doneTask.id)!.status).toBe("done");
+    expect(jan1.entries.find((entry) => entry.id === oldEvent.id)!.kind).toBe("event");
+    expect(jan1.entries.find((entry) => entry.id === oldNote.id)!.kind).toBe("note");
+    expect(jan1.entries.some((entry) => entry.id === earlierTask.id)).toBe(false);
+
+    const againRes = await call("/api/todo?day=2027-01-03");
+    const again = (await againRes.json()) as JournalResponse;
+    expect(again.entries.length).toBe(todayTasks.length);
+    expect(data.calendar["2027-01-01"]).toBe(4);
+    expect(data.calendar["2027-01-03"]).toBe(2);
+
+    const manualRes = await call("/api/todo/migrate", { method: "POST" });
+    const manual = (await manualRes.json()) as { migrated: number };
+    expect(manual.migrated).toBe(0);
   });
 });

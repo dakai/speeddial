@@ -14,8 +14,29 @@ Self-hosted homepage with a Speed Dial 2 style UI. GitHub Actions builds the ima
 - The Edit link dialog can search 3,000+ Dashboard Icons (homarr-labs/dashboard-icons, Apache-2.0) and apply a service logo as the icon. Icons load from the jsDelivr CDN. Regenerate the search index with `bun scripts/gen-dashboard-icons.mjs`.
 - The Edit link dialog can capture a page screenshot as the icon. The server uses local headless Chromium when it is installed, otherwise it uses Microlink for public URLs. Local network URLs need local Chromium or the Upload button.
 - Bing daily background image. The server fetches and caches it in the data volume.
+- Persistent right-side bullet journal panel: calendar, todo list (tasks and events), and notes. Add, edit, complete, and delete entries. Undone tasks from earlier days auto-migrate to today (`>` on the old day, a carried task with a "from" label on today). Done tasks stay on their day. Events and notes stay on their day.
 - SQLite storage at `${DATA_DIR}/speeddial.db` and uploaded images at `${DATA_DIR}/uploads/`.
 - First start seeds a Home collection with the NAS services.
+
+## Bullet journal API
+
+The todo API is available for agents and scripts. All dates are `YYYY-MM-DD` in the server timezone (`TZ`, set to `Asia/Hong_Kong` on the NAS). A task is `kind: "task"` with `status`: `open`, `done`, `migrated`, or `dropped`. `event` and `note` entries always have `status: "open"`.
+
+- `GET /api/todo?day=YYYY-MM-DD&month=YYYY-MM` — entries for `day` (default today), plus a `calendar` map of `{ "YYYY-MM-DD": entryCount }` for `month` (default the day's month). This call runs auto-migration: every open task with `day < today` becomes `migrated` and a copy is added to today with `migratedFrom` set to the old day.
+- `POST /api/todo` — body `{ kind?, text, day?, status? }`. `kind` defaults to `task`; `day` defaults to today. Returns `{ entry }` with status 201.
+- `PATCH /api/todo/:id` — body with any of `text`, `kind`, `status`, `day`. Returns `{ entry }`.
+- `DELETE /api/todo/:id` — deletes the entry. Returns `{ ok: true }`.
+- `POST /api/todo/migrate` — runs auto-migration now. Returns `{ today, migrated, entries }`.
+
+Example:
+
+```sh
+curl -s http://192.168.10.207:8095/api/todo
+curl -s -X POST http://192.168.10.207:8095/api/todo \
+  -H 'Content-Type: application/json' -d '{"text":"Renew passport","kind":"task"}'
+curl -s -X PATCH http://192.168.10.207:8095/api/todo/<id> \
+  -H 'Content-Type: application/json' -d '{"status":"done"}'
+```
 
 ## Local test
 

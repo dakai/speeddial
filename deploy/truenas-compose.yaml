@@ -10,6 +10,7 @@ services:
       PORT: "8080"
       DATA_DIR: /data
       BING_MARKET: en-US
+      TZ: Asia/Hong_Kong
     volumes:
       - /mnt/nashdd/appdata/speeddial/data:/data
     healthcheck:

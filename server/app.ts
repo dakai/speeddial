@@ -32,6 +32,22 @@ export type State = {
   pages: Page[];
 };
 
+export type JournalKind = "task" | "event" | "note";
+export type JournalStatus = "open" | "done" | "migrated" | "dropped";
+
+export type JournalEntry = {
+  id: string;
+  kind: JournalKind;
+  text: string;
+  status: JournalStatus;
+  day: string;
+  position: number;
+  migratedFrom: string;
+  migratedTo: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type Background = {
   date: string;
   title: string;
@@ -65,6 +81,18 @@ type LinkRow = {
   thumbnail: string;
   color: string;
   position: number;
+};
+type JournalRow = {
+  id: string;
+  kind: string;
+  text: string;
+  status: string;
+  day: string;
+  position: number;
+  migrated_from: string;
+  migrated_to: string;
+  created_at: number;
+  updated_at: number;
 };
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -129,6 +157,44 @@ export function normalizeUrl(raw: string): string | null {
 function parseLayout(value: unknown): SectionLayout {
   if (value === "tile" || value === "stack") return value;
   throw new HttpError(400, "Layout must be tile or stack.");
+}
+
+function localDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseDateKey(value: unknown, field: string): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new HttpError(400, `${field} must be a date like 2027-01-01.`);
+  }
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    throw new HttpError(400, `${field} must be a real calendar date.`);
+  }
+  return value;
+}
+
+function parseMonthKey(value: unknown): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}$/.test(value)) {
+    throw new HttpError(400, "month must be a month like 2027-01.");
+  }
+  const month = Number(value.slice(5, 7));
+  if (month < 1 || month > 12) throw new HttpError(400, "month must be a real month.");
+  return value;
+}
+
+function parseJournalKind(value: unknown): JournalKind {
+  if (value === "task" || value === "event" || value === "note") return value;
+  throw new HttpError(400, "kind must be task, event, or note.");
+}
+
+function parseJournalStatus(value: unknown): JournalStatus {
+  if (value === "open" || value === "done" || value === "migrated" || value === "dropped") return value;
+  throw new HttpError(400, "status must be open, done, migrated, or dropped.");
 }
 
 function isAllowedImageRef(value: string): boolean {
@@ -257,8 +323,21 @@ export function createApp(options: AppOptions): App {
       position INTEGER NOT NULL,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS journal_entries (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL DEFAULT 'task',
+      text TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      day TEXT NOT NULL,
+      position INTEGER NOT NULL,
+      migrated_from TEXT NOT NULL DEFAULT '',
+      migrated_to TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_sections_page ON sections(page_id, position);
     CREATE INDEX IF NOT EXISTS idx_links_section ON links(section_id, position);
+    CREATE INDEX IF NOT EXISTS idx_journal_day ON journal_entries(day, position);
   `);
 
   const sectionColumns = db.query<{ name: string }, []>("PRAGMA table_info(sections)").all();
@@ -493,6 +572,125 @@ export function createApp(options: AppOptions): App {
       .get(id);
     if (!link) throw new HttpError(404, "Link not found.");
     return link;
+  }
+
+  function journalRowToEntry(row: JournalRow): JournalEntry {
+    return {
+      id: row.id,
+      kind: row.kind === "event" || row.kind === "note" ? row.kind : "task",
+      text: row.text,
+      status:
+        row.status === "done" || row.status === "migrated" || row.status === "dropped" ? row.status : "open",
+      day: row.day,
+      position: row.position,
+      migratedFrom: row.migrated_from,
+      migratedTo: row.migrated_to,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function todayKey(): string {
+    return localDateKey(now());
+  }
+
+  function nextJournalPosition(day: string): number {
+    return (
+      (db
+        .query<{ value: number | null }, [string]>("SELECT MAX(position) AS value FROM journal_entries WHERE day = ?")
+        .get(day)?.value ?? -1) + 1
+    );
+  }
+
+  function listJournalEntries(day: string): JournalEntry[] {
+    return db
+      .query<JournalRow, [string]>(
+        "SELECT id, kind, text, status, day, position, migrated_from, migrated_to, created_at, updated_at FROM journal_entries WHERE day = ? ORDER BY position, created_at",
+      )
+      .all(day)
+      .map(journalRowToEntry);
+  }
+
+  function requireJournalEntry(id: string): JournalEntry {
+    const row = db
+      .query<JournalRow, [string]>(
+        "SELECT id, kind, text, status, day, position, migrated_from, migrated_to, created_at, updated_at FROM journal_entries WHERE id = ?",
+      )
+      .get(id);
+    if (!row) throw new HttpError(404, "Entry not found.");
+    return journalRowToEntry(row);
+  }
+
+  function insertJournalEntry(fields: {
+    kind: JournalKind;
+    text: string;
+    status: JournalStatus;
+    day: string;
+    migratedFrom?: string;
+  }): JournalEntry {
+    const id = crypto.randomUUID();
+    const timestamp = now().getTime();
+    const status = fields.kind === "task" ? fields.status : "open";
+    db.query(
+      "INSERT INTO journal_entries (id, kind, text, status, day, position, migrated_from, migrated_to, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)",
+    ).run(
+      id,
+      fields.kind,
+      fields.text,
+      status,
+      fields.day,
+      nextJournalPosition(fields.day),
+      fields.migratedFrom ?? "",
+      timestamp,
+      timestamp,
+    );
+    return requireJournalEntry(id);
+  }
+
+  function migrateJournal(today: string): number {
+    const due = db
+      .query<JournalRow, [string]>(
+        "SELECT id, kind, text, status, day, position, migrated_from, migrated_to, created_at, updated_at FROM journal_entries WHERE kind = 'task' AND status = 'open' AND day < ? ORDER BY day, position, created_at",
+      )
+      .all(today);
+    if (due.length === 0) return 0;
+    const tx = db.transaction(() => {
+      for (const row of due) {
+        const id = crypto.randomUUID();
+        const timestamp = now().getTime();
+        db.query(
+          "INSERT INTO journal_entries (id, kind, text, status, day, position, migrated_from, migrated_to, created_at, updated_at) VALUES (?, 'task', ?, 'open', ?, ?, ?, '', ?, ?)",
+        ).run(id, row.text, today, nextJournalPosition(today), row.day, timestamp, timestamp);
+        db.query("UPDATE journal_entries SET status = 'migrated', migrated_to = ?, updated_at = ? WHERE id = ?").run(
+          id,
+          timestamp,
+          row.id,
+        );
+      }
+    });
+    tx();
+    return due.length;
+  }
+
+  function journalCalendar(month: string): Record<string, number> {
+    const rows = db
+      .query<{ day: string; count: number }, [string]>(
+        "SELECT day, COUNT(*) AS count FROM journal_entries WHERE day LIKE ? GROUP BY day",
+      )
+      .all(`${month}-%`);
+    return Object.fromEntries(rows.map((row) => [row.day, row.count]));
+  }
+
+  function journalResponse(day: string, month: string): Response {
+    const today = todayKey();
+    migrateJournal(today);
+    return jsonResponse({
+      day,
+      today,
+      month,
+      entries: listJournalEntries(day),
+      calendar: journalCalendar(month),
+    });
   }
 
   // Bing daily background cache. Only this fixed host is contacted.
@@ -933,6 +1131,65 @@ export function createApp(options: AppOptions): App {
         requireLink(linkId);
         db.query("DELETE FROM links WHERE id = ?").run(linkId);
         return stateResponse();
+      }
+    }
+
+    if (pathname === "/api/todo" && method === "GET") {
+      const today = todayKey();
+      const dayParam = url.searchParams.get("day");
+      const day = dayParam ? parseDateKey(dayParam, "day") : today;
+      const monthParam = url.searchParams.get("month");
+      const month = monthParam ? parseMonthKey(monthParam) : day.slice(0, 7);
+      return journalResponse(day, month);
+    }
+
+    if (pathname === "/api/todo" && method === "POST") {
+      const body = await readJson(req);
+      const kind = body.kind === undefined ? "task" : parseJournalKind(body.kind);
+      const text = requireText(body.text, "Text", 500);
+      const day = body.day === undefined ? todayKey() : parseDateKey(body.day, "day");
+      const status = body.status === undefined ? "open" : parseJournalStatus(body.status);
+      if (kind !== "task" && status !== "open") throw new HttpError(400, "Only tasks can have a status.");
+      const entry = insertJournalEntry({ kind, text, status, day });
+      return jsonResponse({ entry }, 201);
+    }
+
+    if (pathname === "/api/todo/migrate" && method === "POST") {
+      const today = todayKey();
+      const migrated = migrateJournal(today);
+      return jsonResponse({ today, migrated, entries: listJournalEntries(today) });
+    }
+
+    const todoMatch = pathname.match(/^\/api\/todo\/([^/]+)$/);
+    if (todoMatch) {
+      const entryId = todoMatch[1]!;
+      if (method === "PATCH") {
+        const existing = requireJournalEntry(entryId);
+        const body = await readJson(req);
+        if (body.text === undefined && body.kind === undefined && body.status === undefined && body.day === undefined) {
+          throw new HttpError(400, "Send text, kind, status, or day.");
+        }
+        const kind = body.kind === undefined ? existing.kind : parseJournalKind(body.kind);
+        const text = body.text === undefined ? existing.text : requireText(body.text, "Text", 500);
+        const day = body.day === undefined ? existing.day : parseDateKey(body.day, "day");
+        let status: JournalStatus;
+        if (kind !== "task") {
+          status = "open";
+        } else if (body.status === undefined) {
+          status = existing.status;
+        } else {
+          status = parseJournalStatus(body.status);
+        }
+        const position = day === existing.day ? existing.position : nextJournalPosition(day);
+        db.query(
+          "UPDATE journal_entries SET kind = ?, text = ?, status = ?, day = ?, position = ?, updated_at = ? WHERE id = ?",
+        ).run(kind, text, status, day, position, now().getTime(), entryId);
+        return jsonResponse({ entry: requireJournalEntry(entryId) });
+      }
+      if (method === "DELETE") {
+        requireJournalEntry(entryId);
+        db.query("DELETE FROM journal_entries WHERE id = ?").run(entryId);
+        return jsonResponse({ ok: true });
       }
     }
 

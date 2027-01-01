@@ -1,4 +1,11 @@
-import type { AppState, BackgroundInfo } from "./types";
+import type {
+  AppState,
+  BackgroundInfo,
+  JournalDay,
+  JournalEntry,
+  JournalKind,
+  JournalStatus,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -72,4 +79,41 @@ export async function captureScreenshot(url: string): Promise<string> {
 
 export async function getBackground(): Promise<BackgroundInfo> {
   return request<BackgroundInfo>("/api/background");
+}
+
+export async function getJournal(day?: string, month?: string): Promise<JournalDay> {
+  const params = new URLSearchParams();
+  if (day) params.set("day", day);
+  if (month) params.set("month", month);
+  const query = params.toString();
+  return request<JournalDay>(`/api/todo${query ? `?${query}` : ""}`);
+}
+
+export async function createJournalEntry(input: {
+  kind: JournalKind;
+  text: string;
+  day?: string;
+}): Promise<JournalEntry> {
+  const data = await request<{ entry: JournalEntry }>("/api/todo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return data.entry;
+}
+
+export async function updateJournalEntry(
+  id: string,
+  input: { text?: string; kind?: JournalKind; status?: JournalStatus; day?: string },
+): Promise<JournalEntry> {
+  const data = await request<{ entry: JournalEntry }>(`/api/todo/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return data.entry;
+}
+
+export async function deleteJournalEntry(id: string): Promise<void> {
+  await request<{ ok: boolean }>(`/api/todo/${id}`, { method: "DELETE" });
 }

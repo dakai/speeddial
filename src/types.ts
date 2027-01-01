@@ -39,3 +39,27 @@ export type SectionOption = {
   title: string;
   pageName: string;
 };
+
+export type JournalKind = "task" | "event" | "note";
+export type JournalStatus = "open" | "done" | "migrated" | "dropped";
+
+export type JournalEntry = {
+  id: string;
+  kind: JournalKind;
+  text: string;
+  status: JournalStatus;
+  day: string;
+  position: number;
+  migratedFrom: string;
+  migratedTo: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type JournalDay = {
+  day: string;
+  today: string;
+  month: string;
+  entries: JournalEntry[];
+  calendar: Record<string, number>;
+};

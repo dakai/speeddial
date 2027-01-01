@@ -2,6 +2,7 @@ import { Gauge, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { getBackground, getState, mutateState } from "./api";
 import { ConfirmModal } from "./components/ConfirmModal";
+import { JournalPanel } from "./components/JournalPanel";
 import { LinkModal, type LinkFields } from "./components/LinkModal";
 import { PromptModal } from "./components/PromptModal";
 import { SectionCard, type DragTarget } from "./components/SectionCard";
@@ -450,6 +451,8 @@ export default function App() {
           </a>
         ) : null}
       </main>
+
+      <JournalPanel />
 
       {modal?.kind === "prompt" ? (
         <PromptModal
