@@ -13,9 +13,12 @@ export type Link = {
   color: string;
 };
 
+export type SectionLayout = "tile" | "stack";
+
 export type Section = {
   id: string;
   title: string;
+  layout: SectionLayout;
   links: Link[];
 };
 
@@ -52,7 +55,7 @@ export type App = {
 };
 
 type PageRow = { id: string; name: string; position: number };
-type SectionRow = { id: string; page_id: string; title: string; position: number };
+type SectionRow = { id: string; page_id: string; title: string; layout: string; position: number };
 type LinkRow = {
   id: string;
   section_id: string;
@@ -121,6 +124,11 @@ export function normalizeUrl(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+function parseLayout(value: unknown): SectionLayout {
+  if (value === "tile" || value === "stack") return value;
+  throw new HttpError(400, "Layout must be tile or stack.");
 }
 
 function isAllowedImageRef(value: string): boolean {
@@ -234,6 +242,7 @@ export function createApp(options: AppOptions): App {
       id TEXT PRIMARY KEY,
       page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
+      layout TEXT NOT NULL DEFAULT 'tile',
       position INTEGER NOT NULL,
       created_at INTEGER NOT NULL
     );
@@ -252,6 +261,11 @@ export function createApp(options: AppOptions): App {
     CREATE INDEX IF NOT EXISTS idx_links_section ON links(section_id, position);
   `);
 
+  const sectionColumns = db.query<{ name: string }, []>("PRAGMA table_info(sections)").all();
+  if (!sectionColumns.some((column) => column.name === "layout")) {
+    db.exec("ALTER TABLE sections ADD COLUMN layout TEXT NOT NULL DEFAULT 'tile'");
+  }
+
   const pageCount = db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM pages").get()?.count ?? 0;
   if (pageCount === 0) seed();
 
@@ -261,12 +275,13 @@ export function createApp(options: AppOptions): App {
     return id;
   }
 
-  function insertSection(pageId: string, title: string, position: number): string {
+  function insertSection(pageId: string, title: string, position: number, layout: SectionLayout = "tile"): string {
     const id = crypto.randomUUID();
-    db.query("INSERT INTO sections (id, page_id, title, position, created_at) VALUES (?, ?, ?, ?, ?)").run(
+    db.query("INSERT INTO sections (id, page_id, title, layout, position, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
       id,
       pageId,
       title,
+      layout,
       position,
       Date.now(),
     );
@@ -381,7 +396,7 @@ export function createApp(options: AppOptions): App {
       .query<PageRow, []>("SELECT id, name, position FROM pages ORDER BY position, created_at")
       .all();
     const sections = db
-      .query<SectionRow, []>("SELECT id, page_id, title, position FROM sections ORDER BY position, created_at")
+      .query<SectionRow, []>("SELECT id, page_id, title, layout, position FROM sections ORDER BY position, created_at")
       .all();
     const links = db
       .query<LinkRow, []>(
@@ -398,6 +413,7 @@ export function createApp(options: AppOptions): App {
           .map((section) => ({
             id: section.id,
             title: section.title,
+            layout: section.layout === "stack" ? "stack" : "tile",
             links: links
               .filter((link) => link.section_id === section.id)
               .map((link) => ({
@@ -445,7 +461,7 @@ export function createApp(options: AppOptions): App {
 
   function requireSection(id: string) {
     const section = db
-      .query<SectionRow, [string]>("SELECT id, page_id, title, position FROM sections WHERE id = ?")
+      .query<SectionRow, [string]>("SELECT id, page_id, title, layout, position FROM sections WHERE id = ?")
       .get(id);
     if (!section) throw new HttpError(404, "Section not found.");
     return section;
@@ -817,10 +833,14 @@ export function createApp(options: AppOptions): App {
     if (sectionMatch) {
       const sectionId = sectionMatch[1]!;
       if (method === "PATCH") {
-        requireSection(sectionId);
+        const existing = requireSection(sectionId);
         const body = await readJson(req);
-        const title = requireText(body.title, "Section title", 80);
-        db.query("UPDATE sections SET title = ? WHERE id = ?").run(title, sectionId);
+        if (body.title === undefined && body.layout === undefined) {
+          throw new HttpError(400, "Send a title or a layout.");
+        }
+        const title = body.title === undefined ? existing.title : requireText(body.title, "Section title", 80);
+        const layout = body.layout === undefined ? (existing.layout === "stack" ? "stack" : "tile") : parseLayout(body.layout);
+        db.query("UPDATE sections SET title = ?, layout = ? WHERE id = ?").run(title, layout, sectionId);
         return stateResponse();
       }
       if (method === "DELETE") {

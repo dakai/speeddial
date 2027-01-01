@@ -5,31 +5,38 @@ import { ConfirmModal } from "./components/ConfirmModal";
 import { LinkModal, type LinkFields } from "./components/LinkModal";
 import { PromptModal } from "./components/PromptModal";
 import { SectionCard, type DragTarget } from "./components/SectionCard";
+import { SectionSettingsModal } from "./components/SectionSettingsModal";
 import { Sidebar } from "./components/Sidebar";
-import type { AppState, BackgroundInfo, LinkItem, SectionOption } from "./types";
+import type { AppState, BackgroundInfo, LinkItem, SectionLayout, SectionOption } from "./types";
 
 type ModalState =
   | {
-      kind: "prompt";
-      title: string;
-      label: string;
-      initialValue?: string;
-      placeholder?: string;
-      confirmLabel?: string;
-      onSubmit: (value: string) => Promise<void>;
-    }
+    kind: "prompt";
+    title: string;
+    label: string;
+    initialValue?: string;
+    placeholder?: string;
+    confirmLabel?: string;
+    onSubmit: (value: string) => Promise<void>;
+  }
   | {
-      kind: "confirm";
-      title: string;
-      message: string;
-      confirmLabel?: string;
-      onConfirm: () => Promise<void>;
-    }
+    kind: "confirm";
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    onConfirm: () => Promise<void>;
+  }
   | {
-      kind: "link";
-      sectionId: string;
-      link?: LinkItem;
-    };
+    kind: "link";
+    sectionId: string;
+    link?: LinkItem;
+  }
+  | {
+    kind: "section";
+    sectionId: string;
+    title: string;
+    layout: SectionLayout;
+  };
 
 function readStoredActivePage(): string {
   try {
@@ -219,17 +226,13 @@ export default function App() {
     });
   }
 
-  function renameSection(sectionId: string, currentTitle: string) {
-    openPrompt({
-      title: "Rename section",
-      label: "Section title",
-      initialValue: currentTitle,
-      confirmLabel: "Save",
-      onSubmit: async (title) => {
-        setData(await mutateState(`/api/sections/${sectionId}`, "PATCH", { title }));
-        setModal(null);
-      },
-    });
+  function openSectionSettings(sectionId: string, title: string, layout: SectionLayout) {
+    setModal({ kind: "section", sectionId, title, layout });
+  }
+
+  async function saveSectionSettings(sectionId: string, values: { title: string; layout: SectionLayout }) {
+    setData(await mutateState(`/api/sections/${sectionId}`, "PATCH", values));
+    setModal(null);
   }
 
   function deleteSection(sectionId: string, title: string, linkCount: number) {
@@ -366,7 +369,7 @@ export default function App() {
                 draggedLinkId={draggedLink?.linkId ?? null}
                 dropTarget={dropTarget}
                 onAddLink={() => openAddLink(section.id)}
-                onEditSection={() => renameSection(section.id, section.title)}
+                onSectionSettings={() => openSectionSettings(section.id, section.title, section.layout)}
                 onDeleteSection={() => deleteSection(section.id, section.title, section.links.length)}
                 onEditLink={openEditLink}
                 onDeleteLink={(linkId) => {
@@ -437,6 +440,15 @@ export default function App() {
           sections={sectionOptions}
           onClose={() => setModal(null)}
           onSave={saveLink}
+        />
+      ) : null}
+
+      {modal?.kind === "section" ? (
+        <SectionSettingsModal
+          title={modal.title}
+          layout={modal.layout}
+          onClose={() => setModal(null)}
+          onSave={(values) => saveSectionSettings(modal.sectionId, values)}
         />
       ) : null}
 

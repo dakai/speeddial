@@ -19,12 +19,25 @@ async function call(path: string, init: RequestInit = {}) {
   return app.fetch(new Request(`http://localhost${path}`, { ...init, headers }));
 }
 
-async function state() {
+type StateResponse = {
+  state: {
+    pages: Array<{
+      id: string;
+      name: string;
+      sections: Array<{
+        id: string;
+        title: string;
+        layout: string;
+        links: Array<{ id: string; title: string; url: string; icon: string }>;
+      }>;
+    }>;
+  };
+};
+
+async function state(): Promise<StateResponse> {
   const res = await call("/api/state");
   expect(res.status).toBe(200);
-  return (await res.json()) as {
-    state: { pages: Array<{ id: string; name: string; sections: Array<{ id: string; title: string; links: Array<{ id: string; title: string; url: string; icon: string }> }> }> };
-  };
+  return (await res.json()) as StateResponse;
 }
 
 beforeEach(() => {
@@ -93,7 +106,7 @@ describe("state and CRUD", () => {
 
   test("creates sections and links, moves a link, and deletes a section", async () => {
     let res = await call("/api/pages", { method: "POST", body: JSON.stringify({ name: "Work" }) });
-    let s = (await res.json()) as Awaited<ReturnType<typeof state>>;
+    let s = (await res.json()) as StateResponse;
     const page = s.state.pages.find((p) => p.name === "Work")!;
 
     res = await call(`/api/pages/${page.id}/sections`, {
@@ -160,6 +173,30 @@ describe("state and CRUD", () => {
     expect(s.state.pages.find((p) => p.id === page.id)!.sections).toHaveLength(0);
   });
 
+  test("updates a section layout and title together or separately", async () => {
+    const initial = await state();
+    const section = initial.state.pages[0]!.sections[0]!;
+    expect(section.layout).toBe("tile");
+
+    let res = await call(`/api/sections/${section.id}`, { method: "PATCH", body: JSON.stringify({ layout: "stack" }) });
+    expect(res.status).toBe(200);
+    let s = (await res.json()) as StateResponse;
+    expect(s.state.pages[0]!.sections[0]!.layout).toBe("stack");
+    expect(s.state.pages[0]!.sections[0]!.title).toBe(section.title);
+
+    res = await call(`/api/sections/${section.id}`, { method: "PATCH", body: JSON.stringify({ title: "Renamed" }) });
+    expect(res.status).toBe(200);
+    s = (await res.json()) as typeof s;
+    expect(s.state.pages[0]!.sections[0]!.layout).toBe("stack");
+    expect(s.state.pages[0]!.sections[0]!.title).toBe("Renamed");
+
+    res = await call(`/api/sections/${section.id}`, { method: "PATCH", body: JSON.stringify({ layout: "grid" }) });
+    expect(res.status).toBe(400);
+
+    res = await call(`/api/sections/${section.id}`, { method: "PATCH", body: JSON.stringify({}) });
+    expect(res.status).toBe(400);
+  });
+
   test("reorders links within a section and moves a link across sections", async () => {
     const initial = await state();
     const home = initial.state.pages[0]!;
@@ -174,7 +211,7 @@ describe("state and CRUD", () => {
       body: JSON.stringify({ linkId: third.id, sectionId: nas.id, position: 0 }),
     });
     expect(res.status).toBe(200);
-    let s = (await res.json()) as Awaited<ReturnType<typeof state>>;
+    let s = (await res.json()) as StateResponse;
     expect(s.state.pages[0]!.sections[0]!.links.map((link) => link.title).slice(0, 3)).toEqual([
       third.title,
       first.title,

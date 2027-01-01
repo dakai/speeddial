@@ -1,4 +1,4 @@
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Settings, Trash2 } from "lucide-react";
 import type { Section } from "../types";
 import { Tile } from "./Tile";
 
@@ -9,7 +9,7 @@ type SectionCardProps = {
   draggedLinkId: string | null;
   dropTarget: DragTarget | null;
   onAddLink: () => void;
-  onEditSection: () => void;
+  onSectionSettings: () => void;
   onDeleteSection: () => void;
   onEditLink: (linkId: string) => void;
   onDeleteLink: (linkId: string) => void;
@@ -24,7 +24,7 @@ export function SectionCard({
   draggedLinkId,
   dropTarget,
   onAddLink,
-  onEditSection,
+  onSectionSettings,
   onDeleteSection,
   onEditLink,
   onDeleteLink,
@@ -58,8 +58,14 @@ export function SectionCard({
           <button type="button" className="icon-btn" title="Add link" aria-label={`Add link to ${section.title}`} onClick={onAddLink}>
             <Plus size={16} />
           </button>
-          <button type="button" className="icon-btn" title="Rename section" aria-label={`Rename ${section.title}`} onClick={onEditSection}>
-            <Pencil size={15} />
+          <button
+            type="button"
+            className="icon-btn"
+            title="Section settings"
+            aria-label={`Section settings for ${section.title}`}
+            onClick={onSectionSettings}
+          >
+            <Settings size={15} />
           </button>
           <button
             type="button"
@@ -79,7 +85,7 @@ export function SectionCard({
           <span>Add the first link</span>
         </button>
       ) : (
-        <div className="tiles-grid">
+        <div className={`tiles-grid ${section.layout === "stack" ? "layout-stack" : ""}`}>
           {section.links.map((link) => (
             <Tile
               key={link.id}

@@ -7,9 +7,12 @@ export type LinkItem = {
   color: string;
 };
 
+export type SectionLayout = "tile" | "stack";
+
 export type Section = {
   id: string;
   title: string;
+  layout: SectionLayout;
   links: LinkItem[];
 };
 

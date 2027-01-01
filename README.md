@@ -6,6 +6,7 @@ Self-hosted homepage with a Speed Dial 2 style UI. GitHub Actions builds the ima
 
 - Collections in a sidebar. Each collection is one page of links.
 - Sections in a responsive grid. Each section holds rectangular link tiles.
+- Section settings rename a section and switch its layout: Tile (grid of cards) or Stack (compact one-column rows).
 - Add, edit, and delete collections, sections, and links from the UI.
 - Drag a link tile to reorder it in its section, move it to another section, or append it to the end of a section.
 - Link tiles use one translucent surface with 6px corners. A tile shows an emoji, an image URL, an uploaded icon, or an uploaded thumbnail.
