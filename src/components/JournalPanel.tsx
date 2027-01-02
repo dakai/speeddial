@@ -329,6 +329,11 @@ export function JournalPanel() {
           {selectedDay === journal.today ? "Today · " : ""}
           {formatDay(selectedDay)}
         </p>
+        {taskEntries.length > 0 ? (
+          <ul className="journal-list">{taskEntries.map(renderEntry)}</ul>
+        ) : (
+          <p className="journal-empty">No tasks.</p>
+        )}
         <form
           className="journal-add"
           onSubmit={(event) => {
@@ -352,17 +357,17 @@ export function JournalPanel() {
             <Plus size={16} />
           </button>
         </form>
-        {taskEntries.length > 0 ? (
-          <ul className="journal-list">{taskEntries.map(renderEntry)}</ul>
-        ) : (
-          <p className="journal-empty">No tasks.</p>
-        )}
       </section>
 
       <section className="journal-card" aria-label="Note">
         <header className="journal-card-head">
           <h2>Note</h2>
         </header>
+        {noteEntries.length > 0 ? (
+          <ul className="journal-list">{noteEntries.map(renderEntry)}</ul>
+        ) : (
+          <p className="journal-empty">No notes.</p>
+        )}
         <form
           className="journal-add"
           onSubmit={(event) => {
@@ -386,17 +391,17 @@ export function JournalPanel() {
             <Plus size={16} />
           </button>
         </form>
-        {noteEntries.length > 0 ? (
-          <ul className="journal-list">{noteEntries.map(renderEntry)}</ul>
-        ) : (
-          <p className="journal-empty">No notes.</p>
-        )}
       </section>
 
       <section className="journal-card" aria-label="Event">
         <header className="journal-card-head">
           <h2>Event</h2>
         </header>
+        {eventEntries.length > 0 ? (
+          <ul className="journal-list">{eventEntries.map(renderEntry)}</ul>
+        ) : (
+          <p className="journal-empty">No events.</p>
+        )}
         <form
           className="journal-add"
           onSubmit={(event) => {
@@ -420,11 +425,6 @@ export function JournalPanel() {
             <Plus size={16} />
           </button>
         </form>
-        {eventEntries.length > 0 ? (
-          <ul className="journal-list">{eventEntries.map(renderEntry)}</ul>
-        ) : (
-          <p className="journal-empty">No events.</p>
-        )}
       </section>
     </aside>
   );
