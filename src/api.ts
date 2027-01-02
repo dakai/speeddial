@@ -21,7 +21,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(path, init);
   } catch {
-    throw new ApiError("Cannot reach the Speed Dial server.", 0);
+    throw new ApiError("Cannot reach the Daymark server.", 0);
   }
   let payload: unknown = null;
   const text = await response.text();

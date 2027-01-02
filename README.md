@@ -1,6 +1,6 @@
-# Speed Dial
+# Daymark
 
-Self-hosted homepage with a Speed Dial 2 style UI. GitHub Actions builds the image, and TrueNAS runs the container.
+Self-hosted productive homepage: link collections, a bullet journal with tasks, notes, and events, and a daily Bing background. GitHub Actions builds the image, and TrueNAS runs the container.
 
 ## Features
 

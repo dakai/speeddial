@@ -22,8 +22,8 @@ export function Sidebar({ pages, activePageId, onSelect, onAddPage, onRenamePage
           <Gauge size={22} strokeWidth={2.2} />
         </span>
         <div>
-          <p className="brand-name">Speed Dial</p>
-          <p className="brand-sub">homelab homepage</p>
+          <p className="brand-name">Daymark</p>
+          <p className="brand-sub">links · tasks · notes</p>
         </div>
       </div>
 
