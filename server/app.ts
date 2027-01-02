@@ -1092,7 +1092,7 @@ export function createApp(options: AppOptions): App {
       const proc = Bun.spawn(
         [
           browser,
-          "--headless=new",
+          "--headless",
           "--no-sandbox",
           "--disable-gpu",
           "--disable-dev-shm-usage",
