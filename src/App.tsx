@@ -9,6 +9,21 @@ import { SectionCard, type DragTarget } from "./components/SectionCard";
 import { SectionSettingsModal } from "./components/SectionSettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import type { AppState, BackgroundInfo, LinkItem, SectionLayout, SectionOption } from "./types";
+import {
+  DEFAULT_THEME,
+  deriveAccentFromImage,
+  readStoredTheme,
+  writeStoredTheme,
+  type AccentTheme,
+} from "./theme";
+
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 type ModalState =
   | {
@@ -76,6 +91,9 @@ export default function App() {
   const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
   const [sectionDropTargetId, setSectionDropTargetId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  const [accentTheme, setAccentTheme] = useState<AccentTheme>(
+    () => readStoredTheme(browserStorage(), "speeddial.accent.last") ?? DEFAULT_THEME,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -102,6 +120,29 @@ export default function App() {
     const timer = window.setInterval(() => setNow(new Date()), 30000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const imageUrl = background?.imageUrl;
+    if (!imageUrl) return;
+    const storage = browserStorage();
+    const dateKey = `speeddial.accent.${background.date}`;
+    const cached = readStoredTheme(storage, dateKey);
+    if (cached) {
+      setAccentTheme(cached);
+      writeStoredTheme(storage, "speeddial.accent.last", cached);
+      return;
+    }
+    let cancelled = false;
+    void deriveAccentFromImage(imageUrl).then((theme) => {
+      if (cancelled) return;
+      setAccentTheme(theme);
+      writeStoredTheme(storage, dateKey, theme);
+      writeStoredTheme(storage, "speeddial.accent.last", theme);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [background?.imageUrl, background?.date]);
 
   useEffect(() => {
     if (!toast) return;
@@ -360,6 +401,8 @@ export default function App() {
 
   const appStyle = {
     "--bg-image": background?.imageUrl ? `url("${background.imageUrl}")` : "none",
+    "--accent": accentTheme.accent,
+    "--accent-strong": accentTheme.accentStrong,
   } as CSSProperties;
 
   return (
