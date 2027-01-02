@@ -1,4 +1,4 @@
-# Daymark
+# Bujo Mark
 
 Self-hosted productive homepage: link collections, a bullet journal with tasks, notes, and events, and a daily Bing background. GitHub Actions builds the image, and TrueNAS runs the container.
 

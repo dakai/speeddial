@@ -182,7 +182,7 @@ export default function App() {
         <div className="boot-mark">
           <Gauge size={30} />
         </div>
-        <h1>Daymark could not load</h1>
+        <h1>Bujo Mark could not load</h1>
         <p>{loadError}</p>
         <button type="button" className="btn primary" onClick={() => setReloadKey((value) => value + 1)}>
           <RefreshCw size={16} />
@@ -420,7 +420,7 @@ export default function App() {
         <header className="topbar">
           <div className="topbar-title">
             <p className="eyebrow">{dateLabel}</p>
-            <h1>{activePage?.name ?? "Daymark"}</h1>
+            <h1>{activePage?.name ?? "Bujo Mark"}</h1>
             <p className="page-meta">
               {plural(activePage?.sections.length ?? 0, "section", "sections")} ·{" "}
               {plural(activeLinks, "link", "links")} · {countLinks({ pages })} saved

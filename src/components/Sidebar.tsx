@@ -22,7 +22,7 @@ export function Sidebar({ pages, activePageId, onSelect, onAddPage, onRenamePage
           <Gauge size={22} strokeWidth={2.2} />
         </span>
         <div>
-          <p className="brand-name">Daymark</p>
+          <p className="brand-name">Bujo Mark</p>
           <p className="brand-sub">links · tasks · notes</p>
         </div>
       </div>
