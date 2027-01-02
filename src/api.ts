@@ -1,6 +1,7 @@
 import type {
   AppState,
   BackgroundInfo,
+  BackgroundSettings,
   JournalDay,
   JournalEntry,
   JournalKind,
@@ -79,6 +80,18 @@ export async function captureScreenshot(url: string): Promise<string> {
 
 export async function getBackground(): Promise<BackgroundInfo> {
   return request<BackgroundInfo>("/api/background");
+}
+
+export async function getBackgroundSettings(): Promise<BackgroundSettings> {
+  return request<BackgroundSettings>("/api/background/settings");
+}
+
+export async function saveBackgroundSettings(settings: BackgroundSettings): Promise<BackgroundSettings> {
+  return request<BackgroundSettings>("/api/background/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  });
 }
 
 export async function getJournal(day?: string, month?: string): Promise<JournalDay> {

@@ -1,6 +1,14 @@
-import { Gauge, Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw, Settings } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
-import { getBackground, getState, mutateState } from "./api";
+import {
+  getBackground,
+  getBackgroundSettings,
+  getState,
+  mutateState,
+  saveBackgroundSettings,
+} from "./api";
+import { BackgroundSettingsModal } from "./components/BackgroundSettingsModal";
+import { BrandMark } from "./components/BrandMark";
 import { ConfirmModal } from "./components/ConfirmModal";
 import { JournalPanel } from "./components/JournalPanel";
 import { LinkModal, type LinkFields } from "./components/LinkModal";
@@ -8,7 +16,14 @@ import { PromptModal } from "./components/PromptModal";
 import { SectionCard, type DragTarget } from "./components/SectionCard";
 import { SectionSettingsModal } from "./components/SectionSettingsModal";
 import { Sidebar } from "./components/Sidebar";
-import type { AppState, BackgroundInfo, LinkItem, SectionLayout, SectionOption } from "./types";
+import type {
+  AppState,
+  BackgroundInfo,
+  BackgroundSettings,
+  LinkItem,
+  SectionLayout,
+  SectionOption,
+} from "./types";
 import {
   DEFAULT_THEME,
   deriveAccentFromImage,
@@ -52,7 +67,8 @@ type ModalState =
     sectionId: string;
     title: string;
     layout: SectionLayout;
-  };
+  }
+  | { kind: "background" };
 
 function readStoredActivePage(): string {
   try {
@@ -80,6 +96,10 @@ function countLinks(state: AppState): number {
 export default function App() {
   const [data, setData] = useState<AppState | null>(null);
   const [background, setBackground] = useState<BackgroundInfo | null>(null);
+  const [backgroundSettings, setBackgroundSettings] = useState<BackgroundSettings>({
+    source: "bing",
+    customUrl: "",
+  });
   const [activePageId, setActivePageId] = useState(readStoredActivePage);
   const [modal, setModal] = useState<ModalState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,11 +119,16 @@ export default function App() {
     let cancelled = false;
     setLoading(true);
     setLoadError("");
-    Promise.all([getState(), getBackground().catch(() => null)])
-      .then(([state, bg]) => {
+    Promise.all([
+      getState(),
+      getBackground().catch(() => null),
+      getBackgroundSettings().catch(() => ({ source: "bing", customUrl: "" }) as BackgroundSettings),
+    ])
+      .then(([state, bg, settings]) => {
         if (cancelled) return;
         setData(state);
         setBackground(bg);
+        setBackgroundSettings(settings);
         setLoading(false);
       })
       .catch((caught) => {
@@ -125,7 +150,7 @@ export default function App() {
     const imageUrl = background?.imageUrl;
     if (!imageUrl) return;
     const storage = browserStorage();
-    const dateKey = `speeddial.accent.${background.date}`;
+    const dateKey = `speeddial.accent.v2.${imageUrl}`;
     const cached = readStoredTheme(storage, dateKey);
     if (cached) {
       setAccentTheme(cached);
@@ -142,7 +167,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [background?.imageUrl, background?.date]);
+  }, [background?.imageUrl]);
 
   useEffect(() => {
     if (!toast) return;
@@ -169,7 +194,7 @@ export default function App() {
     return (
       <div className="boot-screen">
         <div className="boot-mark">
-          <Gauge size={30} />
+          <BrandMark size={30} />
         </div>
         <p>Loading your collections…</p>
       </div>
@@ -180,7 +205,7 @@ export default function App() {
     return (
       <div className="boot-screen">
         <div className="boot-mark">
-          <Gauge size={30} />
+          <BrandMark size={30} />
         </div>
         <h1>Bujo Mark could not load</h1>
         <p>{loadError}</p>
@@ -326,6 +351,14 @@ export default function App() {
     setModal(null);
   }
 
+  async function saveBackground(settings: BackgroundSettings) {
+    const saved = await saveBackgroundSettings(settings);
+    const nextBackground = await getBackground();
+    setBackgroundSettings(saved);
+    setBackground(nextBackground);
+    setModal(null);
+  }
+
   function handleLinkDragStart(linkId: string, sectionId: string) {
     setDraggedSectionId(null);
     setSectionDropTargetId(null);
@@ -431,6 +464,15 @@ export default function App() {
               <span className="clock-time">{timeLabel}</span>
               <span className="clock-date">{dateLabel}</span>
             </div>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setModal({ kind: "background" })}
+              title="Background settings"
+            >
+              <Settings size={16} />
+              Background
+            </button>
             <button type="button" className="btn primary" onClick={addSection} disabled={!activePage}>
               <Plus size={17} />
               Add section
@@ -535,6 +577,15 @@ export default function App() {
           layout={modal.layout}
           onClose={() => setModal(null)}
           onSave={(values) => saveSectionSettings(modal.sectionId, values)}
+        />
+      ) : null}
+
+      {modal?.kind === "background" ? (
+        <BackgroundSettingsModal
+          settings={backgroundSettings}
+          current={background}
+          onClose={() => setModal(null)}
+          onSave={saveBackground}
         />
       ) : null}
 

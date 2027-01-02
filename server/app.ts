@@ -48,12 +48,20 @@ export type JournalEntry = {
   updatedAt: number;
 };
 
+export type BackgroundSource = "bing" | "wikimedia" | "picsum" | "wallhaven" | "custom";
+
+export type BackgroundSettings = {
+  source: BackgroundSource;
+  customUrl: string;
+};
+
 export type Background = {
   date: string;
   title: string;
   copyright: string;
   copyrightLink: string;
   imageUrl: string;
+  source: BackgroundSource;
 };
 
 export type AppOptions = {
@@ -152,6 +160,42 @@ export function normalizeUrl(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+const BACKGROUND_SOURCES: readonly BackgroundSource[] = ["bing", "wikimedia", "picsum", "wallhaven", "custom"];
+
+function isBackgroundSource(value: unknown): value is BackgroundSource {
+  return typeof value === "string" && (BACKGROUND_SOURCES as readonly string[]).includes(value);
+}
+
+function parseBackgroundSettings(body: Record<string, unknown>): BackgroundSettings {
+  if (!isBackgroundSource(body.source)) {
+    throw new HttpError(400, "Background source must be bing, wikimedia, picsum, wallhaven, or custom.");
+  }
+  const source = body.source;
+  const rawCustom = optionalText(body.customUrl, "Custom background URL", 2048);
+  if (source !== "custom") return { source, customUrl: rawCustom };
+  if (!rawCustom) throw new HttpError(400, "Custom background needs an uploaded image or an http(s) URL.");
+  if (rawCustom.startsWith("/uploads/")) {
+    if (!/^\/uploads\/[A-Za-z0-9_-]+\.(png|jpg|jpeg|webp|gif|avif)$/.test(rawCustom)) {
+      throw new HttpError(400, "Custom background must be an uploaded image or an http(s) URL.");
+    }
+    return { source, customUrl: rawCustom };
+  }
+  const url = normalizeUrl(rawCustom);
+  if (!url || !/^https?:\/\//i.test(url)) {
+    throw new HttpError(400, "Custom background must be an uploaded image or an http(s) URL.");
+  }
+  return { source, customUrl: url };
+}
+
+function hashString(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
 }
 
 function parseLayout(value: unknown): SectionLayout {
@@ -286,6 +330,7 @@ export function createApp(options: AppOptions): App {
   const dataDir = resolve(options.dataDir);
   const uploadsDir = join(dataDir, "uploads");
   const bingDir = join(dataDir, "bing");
+  const backgroundDir = join(dataDir, "backgrounds");
   const distDir = options.distDir ? resolve(options.distDir) : null;
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? (() => new Date());
@@ -293,6 +338,7 @@ export function createApp(options: AppOptions): App {
 
   mkdirSync(uploadsDir, { recursive: true });
   mkdirSync(bingDir, { recursive: true });
+  mkdirSync(backgroundDir, { recursive: true });
 
   const db = new Database(join(dataDir, "speeddial.db"));
   db.exec("PRAGMA foreign_keys = ON;");
@@ -334,6 +380,10 @@ export function createApp(options: AppOptions): App {
       migrated_to TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_sections_page ON sections(page_id, position);
     CREATE INDEX IF NOT EXISTS idx_links_section ON links(section_id, position);
@@ -693,9 +743,45 @@ export function createApp(options: AppOptions): App {
     });
   }
 
-  // Bing daily background cache. Only this fixed host is contacted.
-  let bingCache: { at: number; data: Background } | null = null;
-  let bingInflight: Promise<Background | null> | null = null;
+  // Daily background cache. Only the fixed hosts below are contacted.
+  let backgroundCache: { key: string; at: number; data: Background } | null = null;
+  let backgroundInflight: { key: string; promise: Promise<Background | null> } | null = null;
+
+  function backgroundSettings(): BackgroundSettings {
+    const row = db.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'background'").get();
+    if (!row) return { source: "bing", customUrl: "" };
+    try {
+      const parsed = JSON.parse(row.value) as { source?: unknown; customUrl?: unknown };
+      const source = isBackgroundSource(parsed.source) ? parsed.source : "bing";
+      const customUrl = typeof parsed.customUrl === "string" ? parsed.customUrl : "";
+      return { source, customUrl };
+    } catch {
+      return { source: "bing", customUrl: "" };
+    }
+  }
+
+  function saveBackgroundSettings(settings: BackgroundSettings): void {
+    db.query(
+      "INSERT INTO settings (key, value) VALUES ('background', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    ).run(JSON.stringify(settings));
+  }
+
+  function backgroundCachePaths(source: BackgroundSource, date: string) {
+    const dir = join(backgroundDir, source);
+    mkdirSync(dir, { recursive: true });
+    return { dir, image: join(dir, `${date}.jpg`), meta: join(dir, `${date}.json`) };
+  }
+
+  function readCachedSource(source: BackgroundSource, date: string): Background | null {
+    try {
+      const paths = backgroundCachePaths(source, date);
+      if (!existsSync(paths.image) || statSync(paths.image).size === 0 || !existsSync(paths.meta)) return null;
+      const info = JSON.parse(readFileSync(paths.meta, "utf8")) as Background;
+      return { ...info, imageUrl: `/api/background/image?d=${date}&src=${source}`, source };
+    } catch {
+      return null;
+    }
+  }
 
   function latestCachedBackground(): Background | null {
     try {
@@ -707,13 +793,49 @@ export function createApp(options: AppOptions): App {
         const info = JSON.parse(readFileSync(join(bingDir, file), "utf8")) as Background;
         const imagePath = join(bingDir, `${info.date}.jpg`);
         if (existsSync(imagePath) && statSync(imagePath).size > 0) {
-          return { ...info, imageUrl: `/api/background/image?d=${info.date}` };
+          return { ...info, imageUrl: `/api/background/image?d=${info.date}`, source: "bing" };
+        }
+      }
+      for (const source of ["wikimedia", "picsum", "wallhaven", "custom"] as const) {
+        const dir = join(backgroundDir, source);
+        if (!existsSync(dir)) continue;
+        const cachedFiles = readdirSync(dir)
+          .filter((name) => /^\d{8}\.json$/.test(name))
+          .sort()
+          .reverse();
+        for (const file of cachedFiles) {
+          const info = JSON.parse(readFileSync(join(dir, file), "utf8")) as Background;
+          const imagePath = join(dir, `${info.date}.jpg`);
+          if (existsSync(imagePath) && statSync(imagePath).size > 0) {
+            return { ...info, imageUrl: `/api/background/image?d=${info.date}&src=${source}`, source };
+          }
         }
       }
     } catch (error) {
       console.error("[speeddial] could not read cached background", error);
     }
     return null;
+  }
+
+  async function fetchImageSource(url: string, label: string): Promise<Uint8Array> {
+    const response = await fetchImpl(url, {
+      signal: AbortSignal.timeout(20000),
+      redirect: "follow",
+      headers: { "User-Agent": "speeddial/1.0 (+self-hosted homepage)" },
+    });
+    if (!response.ok) throw new Error(`${label} returned ${response.status}`);
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.startsWith("image/")) throw new Error(`${label} did not return an image`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > 20 * 1024 * 1024) throw new Error(`${label} image size is invalid`);
+    return bytes;
+  }
+
+  async function storeBackground(source: BackgroundSource, date: string, bytes: Uint8Array, info: Background): Promise<Background> {
+    const paths = backgroundCachePaths(source, date);
+    await Bun.write(paths.image, bytes);
+    await Bun.write(paths.meta, JSON.stringify(info));
+    return info;
   }
 
   async function loadBing(): Promise<Background | null> {
@@ -751,6 +873,7 @@ export function createApp(options: AppOptions): App {
         copyright: image.copyright ?? "",
         copyrightLink: image.copyrightlink ?? "https://www.bing.com",
         imageUrl: `/api/background/image?d=${date}`,
+        source: "bing",
       };
       await Bun.write(join(bingDir, `${date}.json`), JSON.stringify(info));
       return info;
@@ -760,30 +883,174 @@ export function createApp(options: AppOptions): App {
     }
   }
 
-  async function ensureBing(): Promise<Background | null> {
-    if (bingCache && Date.now() - bingCache.at < BING_REFRESH_MS) return bingCache.data;
-    if (bingInflight) return bingInflight;
-    bingInflight = (async () => {
-      const data = await loadBing();
-      if (data) bingCache = { at: Date.now(), data };
+  async function loadWikimedia(date: string): Promise<Background> {
+    const year = date.slice(0, 4);
+    const month = date.slice(4, 6);
+    const day = date.slice(6, 8);
+    const response = await fetchImpl(`https://api.wikimedia.org/feed/v1/wikipedia/en/featured/${year}/${month}/${day}`, {
+      signal: AbortSignal.timeout(15000),
+      headers: { "User-Agent": "speeddial/1.0 (+self-hosted homepage)" },
+    });
+    if (!response.ok) throw new Error(`Wikimedia feed returned ${response.status}`);
+    const payload = (await response.json()) as {
+      image?: {
+        title?: string;
+        thumbnail?: { source?: string };
+        image?: { source?: string };
+        file_page?: string;
+        artist?: { text?: string };
+        license?: { type?: string };
+      };
+    };
+    const image = payload.image;
+    const thumbnail = image?.thumbnail?.source;
+    const sourceUrl = thumbnail ? thumbnail.replace(/\/\d+px-/, "/1920px-") : image?.image?.source;
+    if (!sourceUrl) throw new Error("Wikimedia feed returned no image.");
+    const bytes = await fetchImageSource(sourceUrl, "Wikimedia image");
+    const info: Background = {
+      date,
+      title: (image?.title ?? "Wikimedia Picture of the Day").replace(/^File:/, "").replace(/_/g, " "),
+      copyright: [image?.artist?.text, image?.license?.type].filter(Boolean).join(" · "),
+      copyrightLink: image?.file_page ?? "https://commons.wikimedia.org/",
+      imageUrl: `/api/background/image?d=${date}&src=wikimedia`,
+      source: "wikimedia",
+    };
+    return storeBackground("wikimedia", date, bytes, info);
+  }
+
+  async function loadPicsum(date: string): Promise<Background> {
+    const bytes = await fetchImageSource(`https://picsum.photos/seed/${date}/1920/1080`, "Picsum");
+    const info: Background = {
+      date,
+      title: "Lorem Picsum daily",
+      copyright: "Lorem Picsum · photos from Unsplash",
+      copyrightLink: "https://picsum.photos/",
+      imageUrl: `/api/background/image?d=${date}&src=picsum`,
+      source: "picsum",
+    };
+    return storeBackground("picsum", date, bytes, info);
+  }
+
+  async function loadWallhaven(date: string): Promise<Background> {
+    const response = await fetchImpl(
+      "https://wallhaven.cc/api/v1/search?sorting=toplist&atleast=1920x1080&ratios=16x9&page=1",
+      {
+        signal: AbortSignal.timeout(15000),
+        headers: { "User-Agent": "speeddial/1.0 (+self-hosted homepage)" },
+      },
+    );
+    if (!response.ok) throw new Error(`Wallhaven API returned ${response.status}`);
+    const payload = (await response.json()) as {
+      data?: Array<{
+        path?: string;
+        url?: string;
+        short_url?: string;
+        resolution?: string;
+        uploader?: { username?: string };
+      }>;
+    };
+    const items = (payload.data ?? []).filter((item) => item.path);
+    if (items.length === 0) throw new Error("Wallhaven returned no wallpapers.");
+    const item = items[hashString(date) % items.length]!;
+    const bytes = await fetchImageSource(item.path!, "Wallhaven image");
+    const info: Background = {
+      date,
+      title: `Wallhaven wallpaper${item.resolution ? ` · ${item.resolution}` : ""}`,
+      copyright: item.uploader?.username ? `Wallhaven · ${item.uploader.username}` : "Wallhaven",
+      copyrightLink: item.url ?? item.short_url ?? "https://wallhaven.cc/",
+      imageUrl: `/api/background/image?d=${date}&src=wallhaven`,
+      source: "wallhaven",
+    };
+    return storeBackground("wallhaven", date, bytes, info);
+  }
+
+  async function loadCustom(customUrl: string, date: string): Promise<Background> {
+    if (customUrl.startsWith("/uploads/")) {
+      const name = customUrl.slice("/uploads/".length);
+      if (!/^[A-Za-z0-9_-]+\.(png|jpg|jpeg|webp|gif|avif)$/.test(name) || !existsSync(join(uploadsDir, name))) {
+        throw new Error("Custom background image not found.");
+      }
+      return {
+        date,
+        title: "Custom background",
+        copyright: "Uploaded image",
+        copyrightLink: customUrl,
+        imageUrl: customUrl,
+        source: "custom",
+      };
+    }
+    const bytes = await fetchImageSource(customUrl, "Custom background");
+    const info: Background = {
+      date,
+      title: "Custom background",
+      copyright: customUrl,
+      copyrightLink: customUrl,
+      imageUrl: `/api/background/image?d=${date}&src=custom`,
+      source: "custom",
+    };
+    return storeBackground("custom", date, bytes, info);
+  }
+
+  async function loadDailyBackground(source: BackgroundSource, settings: BackgroundSettings): Promise<Background | null> {
+    if (source === "bing") return loadBing();
+    const date = utcDateKey(now());
+    if (source === "custom") {
+      if (!settings.customUrl) return null;
+      if (settings.customUrl.startsWith("/uploads/")) return loadCustom(settings.customUrl, date);
+      return readCachedSource("custom", date) ?? loadCustom(settings.customUrl, date);
+    }
+    const cached = readCachedSource(source, date);
+    if (cached) return cached;
+    if (source === "wikimedia") return loadWikimedia(date);
+    if (source === "picsum") return loadPicsum(date);
+    return loadWallhaven(date);
+  }
+
+  async function ensureBackground(): Promise<Background | null> {
+    const settings = backgroundSettings();
+    const key = `${settings.source}:${utcDateKey(now())}:${settings.customUrl}`;
+    if (backgroundCache && backgroundCache.key === key && Date.now() - backgroundCache.at < BING_REFRESH_MS) {
+      return backgroundCache.data;
+    }
+    if (backgroundInflight && backgroundInflight.key === key) return backgroundInflight.promise;
+    const promise = (async () => {
+      let data: Background | null = null;
+      try {
+        data = await loadDailyBackground(settings.source, settings);
+      } catch (error) {
+        console.error(
+          `[speeddial] ${settings.source} background fetch failed:`,
+          error instanceof Error ? error.message : error,
+        );
+      }
+      if (!data && settings.source !== "bing") {
+        data = await loadBing();
+      }
+      if (!data) data = latestCachedBackground();
+      if (data) backgroundCache = { key, at: Date.now(), data };
       return data;
     })();
+    backgroundInflight = { key, promise };
     try {
-      return await bingInflight;
+      return await promise;
     } finally {
-      bingInflight = null;
+      if (backgroundInflight?.key === key) backgroundInflight = null;
     }
   }
 
   async function handleBackgroundImage(url: URL): Promise<Response> {
     let date = url.searchParams.get("d");
+    const sourceParam = url.searchParams.get("src");
     if (date !== null && !/^\d{8}$/.test(date)) throw new HttpError(400, "Invalid background date.");
+    if (sourceParam !== null && !isBackgroundSource(sourceParam)) throw new HttpError(400, "Invalid background source.");
+    let source: BackgroundSource = sourceParam ?? "bing";
     if (!date) {
-      const info = await ensureBing();
+      const info = await ensureBackground();
       if (!info) throw new HttpError(404, "No background image is available.");
       date = info.date;
+      if (sourceParam === null) source = info.source;
     }
-    const path = join(bingDir, `${date}.jpg`);
+    const path = source === "bing" ? join(bingDir, `${date}.jpg`) : backgroundCachePaths(source, date).image;
     if (!existsSync(path)) throw new HttpError(404, "Background image not found.");
     return withHeaders(
       new Response(Bun.file(path), {
@@ -830,8 +1097,9 @@ export function createApp(options: AppOptions): App {
           "--disable-gpu",
           "--disable-dev-shm-usage",
           "--hide-scrollbars",
+          "--ignore-certificate-errors",
           "--force-device-scale-factor=1",
-          "--window-size=512,512",
+          "--window-size=512,384",
           "--virtual-time-budget=4000",
           `--user-data-dir=${profileDir}`,
           `--screenshot=${output}`,
@@ -983,8 +1251,24 @@ export function createApp(options: AppOptions): App {
     }
 
     if (pathname === "/api/background" && method === "GET") {
-      const info = await ensureBing();
+      const info = await ensureBackground();
       return jsonResponse(info ?? { imageUrl: null });
+    }
+
+    if (pathname === "/api/background/settings" && method === "GET") {
+      return jsonResponse(backgroundSettings());
+    }
+
+    if (pathname === "/api/background/settings" && method === "PUT") {
+      const body = await readJson(req);
+      const settings = parseBackgroundSettings(body);
+      saveBackgroundSettings(settings);
+      backgroundCache = null;
+      backgroundInflight = null;
+      if (settings.source === "custom") {
+        rmSync(join(backgroundDir, "custom"), { recursive: true, force: true });
+      }
+      return jsonResponse(settings);
     }
 
     if (pathname === "/api/background/image" && method === "GET") {

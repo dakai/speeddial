@@ -1,5 +1,6 @@
-import { Gauge, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { Page } from "../types";
+import { BrandMark } from "./BrandMark";
 
 type SidebarProps = {
   pages: Page[];
@@ -19,7 +20,7 @@ export function Sidebar({ pages, activePageId, onSelect, onAddPage, onRenamePage
     <aside className="sidebar">
       <div className="brand">
         <span className="brand-mark" aria-hidden="true">
-          <Gauge size={22} strokeWidth={2.2} />
+          <BrandMark size={22} />
         </span>
         <div>
           <p className="brand-name">Bujo Mark</p>

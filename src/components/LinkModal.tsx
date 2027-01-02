@@ -82,7 +82,7 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
     setCapturing(true);
     setError("");
     try {
-      setIcon(await captureScreenshot(url));
+      setThumbnail(await captureScreenshot(url));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The screenshot capture failed.");
     } finally {
@@ -196,16 +196,6 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
                     hidden
                   />
                 </label>
-                <button
-                  type="button"
-                  className="upload-btn"
-                  title="Capture the page as the icon"
-                  onClick={() => void handleCapture()}
-                  disabled={capturing || uploading !== null || busy}
-                >
-                  <Camera size={14} />
-                  <span>{capturing ? "Capturing…" : "Capture"}</span>
-                </button>
               </div>
               <div className="emoji-row" role="group" aria-label="Quick icons">
                 {QUICK_ICONS.map((emoji) => (
@@ -293,6 +283,16 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
                     hidden
                   />
                 </label>
+                <button
+                  type="button"
+                  className="upload-btn"
+                  title="Capture the page as the tile screenshot"
+                  onClick={() => void handleCapture()}
+                  disabled={capturing || uploading !== null || busy}
+                >
+                  <Camera size={14} />
+                  <span>{capturing ? "Capturing…" : "Capture"}</span>
+                </button>
               </div>
               {thumbnail ? (
                 <div className="asset-preview wide">
@@ -309,7 +309,9 @@ export function LinkModal({ link, sectionId, sections, onClose, onSave }: LinkMo
             <span className="preview-label">Preview</span>
             <Tile link={previewLink} preview />
             <p className="preview-hint">
-              {thumbnail ? "Thumbnail fills the rectangle." : "The icon shows on the shared tile surface."}
+              {thumbnail
+                ? "Shown as the screenshot in tile layout. Stack layout shows the icon."
+                : "Tile layout shows this icon when there is no screenshot."}
             </p>
           </div>
         </div>

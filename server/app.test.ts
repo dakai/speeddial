@@ -365,6 +365,121 @@ describe("uploads and background", () => {
     await call("/api/background");
     expect(calls.filter((url) => url.includes("HPImageArchive"))).toHaveLength(1);
   });
+
+  test("saves background settings and rejects invalid values", async () => {
+    let res = await call("/api/background/settings");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ source: "bing", customUrl: "" });
+
+    for (const body of [
+      { source: "unknown" },
+      { source: "custom" },
+      { source: "custom", customUrl: "/uploads/../secret.jpg" },
+      { source: "custom", customUrl: "javascript:alert(1)" },
+    ]) {
+      res = await call("/api/background/settings", { method: "PUT", body: JSON.stringify(body) });
+      expect(res.status).toBe(400);
+    }
+
+    res = await call("/api/background/settings", { method: "PUT", body: JSON.stringify({ source: "picsum" }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ source: "picsum", customUrl: "" });
+    res = await call("/api/background/settings");
+    expect(await res.json()).toEqual({ source: "picsum", customUrl: "" });
+  });
+
+  test("loads the Picsum daily background and serves it from cache", async () => {
+    const imageBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const calls: string[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      calls.push(url);
+      return new Response(imageBytes, { headers: { "content-type": "image/jpeg" } });
+    }) as typeof fetch;
+    app.close();
+    app = makeApp({ fetchImpl: fakeFetch, now: () => new Date("2026-12-31T12:00:00Z") });
+
+    await call("/api/background/settings", { method: "PUT", body: JSON.stringify({ source: "picsum" }) });
+    const res = await call("/api/background");
+    expect(res.status).toBe(200);
+    const info = (await res.json()) as { imageUrl: string; source: string; date: string };
+    expect(info.imageUrl).toBe("/api/background/image?d=20261231&src=picsum");
+    expect(info.source).toBe("picsum");
+    expect(info.date).toBe("20261231");
+    expect(calls.some((url) => url.startsWith("https://picsum.photos/seed/20261231/"))).toBe(true);
+
+    const image = await call(info.imageUrl);
+    expect(image.status).toBe(200);
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(imageBytes);
+    const fetchCount = calls.length;
+    await call("/api/background");
+    expect(calls).toHaveLength(fetchCount);
+
+    // Settings and the cached image survive a restart.
+    app.close();
+    app = makeApp({ fetchImpl: fakeFetch, now: () => new Date("2026-12-31T12:00:00Z") });
+    expect(await (await call("/api/background/settings")).json()).toEqual({ source: "picsum", customUrl: "" });
+    const afterRestart = (await (await call("/api/background")).json()) as { imageUrl: string };
+    expect(afterRestart.imageUrl).toBe("/api/background/image?d=20261231&src=picsum");
+    expect(calls).toHaveLength(fetchCount);
+  });
+
+  test("loads the Wikimedia picture of the day at 1920px", async () => {
+    const imageBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const calls: string[] = [];
+    const fakeFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("api.wikimedia.org/feed")) {
+        return new Response(
+          JSON.stringify({
+            image: {
+              title: "File:Example_bird.jpg",
+              thumbnail: { source: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/Example.jpg/960px-Example.jpg" },
+              file_page: "https://commons.wikimedia.org/wiki/File:Example_bird.jpg",
+              artist: { text: "Jane Doe" },
+              license: { type: "CC BY-SA 4.0" },
+            },
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(imageBytes, { headers: { "content-type": "image/jpeg" } });
+    }) as typeof fetch;
+    app.close();
+    app = makeApp({ fetchImpl: fakeFetch, now: () => new Date("2026-12-31T12:00:00Z") });
+
+    await call("/api/background/settings", { method: "PUT", body: JSON.stringify({ source: "wikimedia" }) });
+    const info = (await (await call("/api/background")).json()) as {
+      imageUrl: string;
+      title: string;
+      copyright: string;
+      source: string;
+    };
+    expect(info.imageUrl).toBe("/api/background/image?d=20261231&src=wikimedia");
+    expect(info.title).toBe("Example bird.jpg");
+    expect(info.copyright).toBe("Jane Doe · CC BY-SA 4.0");
+    expect(calls.some((url) => url.includes("/1920px-Example.jpg"))).toBe(true);
+  });
+
+  test("uses an uploaded image as the custom background", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const form = new FormData();
+    form.append("file", new File([png], "bg.png", { type: "image/png" }));
+    const uploaded = (await (await call("/api/uploads", { method: "POST", body: form })).json()) as { url: string };
+
+    let res = await call("/api/background/settings", {
+      method: "PUT",
+      body: JSON.stringify({ source: "custom", customUrl: uploaded.url }),
+    });
+    expect(res.status).toBe(200);
+    const info = (await (await call("/api/background")).json()) as { imageUrl: string; source: string };
+    expect(info.imageUrl).toBe(uploaded.url);
+    expect(info.source).toBe("custom");
+    const image = await call(info.imageUrl);
+    expect(image.status).toBe(200);
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(png);
+  });
 });
 
 type JournalResponse = {

@@ -4,6 +4,7 @@ import type { LinkItem } from "../types";
 type TileProps = {
   link: LinkItem;
   preview?: boolean;
+  showThumbnail?: boolean;
   dragging?: boolean;
   dropTarget?: boolean;
   dragActive?: boolean;
@@ -28,14 +29,15 @@ function hostOf(url: string): string {
   }
 }
 
-function TileFace({ link }: { link: LinkItem }) {
+function TileFace({ link, showThumbnail }: { link: LinkItem; showThumbnail: boolean }) {
   const iconIsImage = isImageRef(link.icon);
   const fallbackLetter = link.title.trim().charAt(0).toUpperCase() || "?";
+  const thumbnail = showThumbnail ? link.thumbnail : "";
 
   return (
-    <div className={`tile-face ${link.thumbnail ? "has-thumbnail" : ""}`}>
-      {link.thumbnail ? (
-        <img className="tile-thumbnail" src={link.thumbnail} alt="" loading="lazy" />
+    <div className={`tile-face ${thumbnail ? "has-thumbnail" : ""}`}>
+      {thumbnail ? (
+        <img className="tile-thumbnail" src={thumbnail} alt="" loading="lazy" />
       ) : (
         <div className="tile-icon" aria-hidden="true">
           {iconIsImage ? <img src={link.icon} alt="" loading="lazy" /> : <span>{link.icon || fallbackLetter}</span>}
@@ -52,6 +54,7 @@ function TileFace({ link }: { link: LinkItem }) {
 export function Tile({
   link,
   preview = false,
+  showThumbnail = true,
   dragging = false,
   dropTarget = false,
   dragActive = true,
@@ -65,7 +68,7 @@ export function Tile({
   if (preview) {
     return (
       <div className="tile-preview" aria-label={`Preview of ${link.title}`}>
-        <TileFace link={link} />
+        <TileFace link={link} showThumbnail={showThumbnail} />
       </div>
     );
   }
@@ -103,7 +106,7 @@ export function Tile({
         aria-label={`Open ${link.title}`}
         draggable={false}
       >
-        <TileFace link={link} />
+        <TileFace link={link} showThumbnail={showThumbnail} />
       </a>
       <div className="tile-actions">
         <button

@@ -128,6 +128,7 @@ export function SectionCard({
             <Tile
               key={link.id}
               link={link}
+              showThumbnail={section.layout !== "stack"}
               dragging={draggedLinkId === link.id}
               dropTarget={dropTarget?.sectionId === section.id && dropTarget.linkId === link.id}
               dragActive={draggedLinkId !== null}

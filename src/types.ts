@@ -26,12 +26,20 @@ export type AppState = {
   pages: Page[];
 };
 
+export type BackgroundSource = "bing" | "wikimedia" | "picsum" | "wallhaven" | "custom";
+
+export type BackgroundSettings = {
+  source: BackgroundSource;
+  customUrl: string;
+};
+
 export type BackgroundInfo = {
   date: string;
   title: string;
   copyright: string;
   copyrightLink: string;
   imageUrl: string | null;
+  source?: BackgroundSource;
 };
 
 export type SectionOption = {
