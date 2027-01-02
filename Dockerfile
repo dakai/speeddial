@@ -21,7 +21,21 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
 COPY --from=build /app/package.json ./package.json
 
-RUN apk add --no-cache chromium-headless-shell && mkdir -p /data/uploads /data/bing /data/backgrounds && chown -R bun:bun /data
+# chromium-headless-shell pulls ~230 Alpine packages. The private registry
+# drops uploads that take longer than ~60 s, so install the package list in
+# small layers instead of one large layer.
+RUN apk update >/dev/null 2>&1 && \
+    apk add --simulate chromium-headless-shell 2>&1 | sed -n 's/.*Installing \([^ ]*\) .*/\1/p' > /tmp/chromium-pkgs && \
+    apk add --no-cache $(sed -n '1,30p' /tmp/chromium-pkgs)
+RUN apk update >/dev/null 2>&1 && apk add --no-cache $(sed -n '31,60p' /tmp/chromium-pkgs)
+RUN apk update >/dev/null 2>&1 && apk add --no-cache $(sed -n '61,90p' /tmp/chromium-pkgs)
+RUN apk update >/dev/null 2>&1 && apk add --no-cache $(sed -n '91,120p' /tmp/chromium-pkgs)
+RUN apk update >/dev/null 2>&1 && apk add --no-cache $(sed -n '121,150p' /tmp/chromium-pkgs)
+RUN apk update >/dev/null 2>&1 && apk add --no-cache $(sed -n '151,180p' /tmp/chromium-pkgs)
+RUN apk update >/dev/null 2>&1 && apk add --no-cache $(sed -n '181,210p' /tmp/chromium-pkgs)
+RUN apk update >/dev/null 2>&1 && apk add --no-cache $(sed -n '211,260p' /tmp/chromium-pkgs)
+RUN apk add --no-cache chromium-headless-shell && rm -f /tmp/chromium-pkgs && \
+    mkdir -p /data/uploads /data/bing /data/backgrounds && chown -R bun:bun /data
 
 USER bun
 EXPOSE 8080
