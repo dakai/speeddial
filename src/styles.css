@@ -1388,9 +1388,9 @@ select:focus-visible {
   gap: 6px;
 }
 
-.journal-add select,
 .journal-add input,
 .journal-edit input {
+  flex: 1;
   min-width: 0;
   padding: 7px 8px;
   border: 0;
@@ -1398,19 +1398,6 @@ select:focus-visible {
   background: rgba(255, 255, 255, 0.07);
   color: var(--text);
   font-size: 0.78rem;
-}
-
-.journal-add select {
-  flex: 0 0 auto;
-}
-
-.journal-add input,
-.journal-edit input {
-  flex: 1;
-}
-
-.journal-add select option {
-  background: #121826;
 }
 
 .journal-add-btn {

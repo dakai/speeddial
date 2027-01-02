@@ -40,9 +40,9 @@ export function JournalPanel() {
   const [month, setMonth] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [taskKind, setTaskKind] = useState<"task" | "event">("task");
   const [taskText, setTaskText] = useState("");
   const [noteText, setNoteText] = useState("");
+  const [eventText, setEventText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
 
@@ -265,7 +265,8 @@ export function JournalPanel() {
     );
   }
 
-  const todoEntries = journal.entries.filter((entry) => entry.kind !== "note");
+  const taskEntries = journal.entries.filter((entry) => entry.kind === "task");
+  const eventEntries = journal.entries.filter((entry) => entry.kind === "event");
   const noteEntries = journal.entries.filter((entry) => entry.kind === "note");
 
   return (
@@ -332,37 +333,29 @@ export function JournalPanel() {
           className="journal-add"
           onSubmit={(event) => {
             event.preventDefault();
-            void addEntry(taskKind, taskText, () => setTaskText(""));
+            void addEntry("task", taskText, () => setTaskText(""));
           }}
         >
-          <select
-            aria-label="Entry type"
-            value={taskKind}
-            onChange={(event) => setTaskKind(event.target.value === "event" ? "event" : "task")}
-          >
-            <option value="task">Task</option>
-            <option value="event">Event</option>
-          </select>
           <input
             value={taskText}
             onChange={(event) => setTaskText(event.target.value)}
-            placeholder="Add task or event…"
+            placeholder="Add task…"
             maxLength={500}
-            aria-label="New task or event"
+            aria-label="New task"
           />
           <button
             type="submit"
             className="journal-add-btn"
-            aria-label="Add entry"
+            aria-label="Add task"
             disabled={busy || !taskText.trim()}
           >
             <Plus size={16} />
           </button>
         </form>
-        {todoEntries.length > 0 ? (
-          <ul className="journal-list">{todoEntries.map(renderEntry)}</ul>
+        {taskEntries.length > 0 ? (
+          <ul className="journal-list">{taskEntries.map(renderEntry)}</ul>
         ) : (
-          <p className="journal-empty">No tasks or events.</p>
+          <p className="journal-empty">No tasks.</p>
         )}
       </section>
 
@@ -397,6 +390,40 @@ export function JournalPanel() {
           <ul className="journal-list">{noteEntries.map(renderEntry)}</ul>
         ) : (
           <p className="journal-empty">No notes.</p>
+        )}
+      </section>
+
+      <section className="journal-card" aria-label="Event">
+        <header className="journal-card-head">
+          <h2>Event</h2>
+        </header>
+        <form
+          className="journal-add"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void addEntry("event", eventText, () => setEventText(""));
+          }}
+        >
+          <input
+            value={eventText}
+            onChange={(event) => setEventText(event.target.value)}
+            placeholder="Add event…"
+            maxLength={500}
+            aria-label="New event"
+          />
+          <button
+            type="submit"
+            className="journal-add-btn"
+            aria-label="Add event"
+            disabled={busy || !eventText.trim()}
+          >
+            <Plus size={16} />
+          </button>
+        </form>
+        {eventEntries.length > 0 ? (
+          <ul className="journal-list">{eventEntries.map(renderEntry)}</ul>
+        ) : (
+          <p className="journal-empty">No events.</p>
         )}
       </section>
     </aside>

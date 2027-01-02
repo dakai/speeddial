@@ -14,7 +14,7 @@ Self-hosted homepage with a Speed Dial 2 style UI. GitHub Actions builds the ima
 - The Edit link dialog can search 3,000+ Dashboard Icons (homarr-labs/dashboard-icons, Apache-2.0) and apply a service logo as the icon. Icons load from the jsDelivr CDN. Regenerate the search index with `bun scripts/gen-dashboard-icons.mjs`.
 - The Edit link dialog can capture a page screenshot as the icon. The server uses local headless Chromium when it is installed, otherwise it uses Microlink for public URLs. Local network URLs need local Chromium or the Upload button.
 - Bing daily background image. The server fetches and caches it in the data volume.
-- Persistent right-side bullet journal panel: calendar, todo list (tasks and events), and notes. Add, edit, complete, and delete entries. Undone tasks from earlier days auto-migrate to today (`>` on the old day, a carried task with a "from" label on today). Done tasks stay on their day. Events and notes stay on their day.
+- Persistent right-side bullet journal panel: calendar, todo list (tasks), notes, and events. Add, edit, complete, and delete entries. Undone tasks from earlier days auto-migrate to today (`>` on the old day, a carried task with a "from" label on today). Done tasks stay on their day. Events and notes stay on their day.
 - SQLite storage at `${DATA_DIR}/speeddial.db` and uploaded images at `${DATA_DIR}/uploads/`.
 - First start seeds a Home collection with the NAS services.
 
